@@ -1,0 +1,19 @@
+# Python and editor-generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.vscode/
+
+# Reproducible but potentially large run outputs
+logs/
+outputs/
+
+# Third-party installed applications are not project source.
+tools/
+
+# Keep the small, curated learning artifacts; ignore future bulk artifacts.
+artifacts/*
+!artifacts/reference_demo/
+!artifacts/reference_demo/reference.npz
+!artifacts/reference_demo/reference_overview.png
+!artifacts/reference_demo/position_reward_curve.png
