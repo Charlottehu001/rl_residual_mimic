@@ -2,8 +2,9 @@
 
 ## Visualisation in an SSH / VS Code workflow
 
-- Do not rely on an interactive Isaac Sim or Isaac Lab viewport delivered over SSH.
-- When visual evidence is needed, generate a local image, image sequence, or video artifact and place it in the project so it can be inspected from VS Code.
+- **Standing rule — no remote interactive rendering:** this project is developed over SSH, so do not require an Isaac Sim/Isaac Lab viewport, livestream, WebRTC client, X11 forwarding, or any other remote-rendering session for normal validation.  Do not start one unless the user explicitly asks for it.
+- This does not remove the visual-validation requirement.  When visual evidence is needed, render and save a local image, image sequence, or video artifact in the repository workspace so it can be opened from VS Code after the run finishes.
+- Render stepwise: every meaningful pipeline stage must leave an inspectable visual result, not merely terminal output.  Use PNGs for state/trajectory/reward diagnostics and short MP4s for motion, contact, grasping, or policy behaviour.
 - Keep rendering artifacts reproducible: record the command, scene, camera, and timestamp that produced them.
 
 ## Learning-first progress reporting

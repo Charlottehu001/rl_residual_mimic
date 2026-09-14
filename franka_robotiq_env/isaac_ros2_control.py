@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import math
 import time
+from pathlib import Path
 
 from isaaclab.app import AppLauncher
 
@@ -27,6 +28,14 @@ parser.add_argument(
     help="panda_hand to fingertip-centre TCP offset in metres; verify visually before hardware use.",
 )
 parser.add_argument("--builtin-circle", action="store_true", help="Move a small circle without ROS2 for IK smoke testing.")
+parser.add_argument("--record-video", type=Path, help="Optional local MP4 path for an off-screen validation recording.")
+parser.add_argument("--record-fps", type=float, default=20.0, help="Frame rate when --record-video is enabled.")
+parser.add_argument(
+    "--record-frames",
+    type=int,
+    default=0,
+    help="Stop after this many recorded frames (0 keeps recording until interrupted).",
+)
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 app_launcher = AppLauncher(args_cli)
@@ -39,6 +48,7 @@ from isaaclab.assets import AssetBaseCfg, RigidObjectCfg
 from isaaclab.controllers import DifferentialIKController, DifferentialIKControllerCfg
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.scene import InteractiveScene, InteractiveSceneCfg
+from isaaclab.sensors import CameraCfg
 from isaaclab.utils import configclass
 from isaaclab.utils.math import combine_frame_transforms, subtract_frame_transforms
 from isaaclab_assets.robots.franka import FRANKA_ROBOTIQ_GRIPPER_CFG
@@ -211,15 +221,50 @@ def _circle_target(now_s: float) -> tuple[list[float], list[float]]:
     return [0.48, 0.08 * math.cos(0.6 * now_s), 0.34 + 0.04 * math.sin(0.6 * now_s)], [0.0, 1.0, 0.0, 0.0]
 
 
+def _recording_camera_cfg() -> CameraCfg:
+    """A fixed table view used only for saved, off-screen validation videos."""
+    return CameraCfg(
+        prim_path="/World/RecordingCamera",
+        update_period=0.0,
+        height=480,
+        width=640,
+        data_types=["rgb"],
+        spawn=sim_utils.PinholeCameraCfg(
+            focal_length=24.0, focus_distance=400.0, horizontal_aperture=20.955, clipping_range=(0.1, 1.0e5)
+        ),
+        # Fixed oblique view of the robot, tabletop, and cube.  Quaternion is in ROS camera convention.
+        offset=CameraCfg.OffsetCfg(
+            pos=(1.4, 1.8, 1.2), rot=(-0.1393, 0.2025, 0.8185, -0.5192), convention="ros"
+        ),
+    )
+
+
 def main() -> None:
     sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=0.01, device=args_cli.device))
     sim.set_camera_view([1.6, 1.2, 1.1], [0.35, 0.0, 0.15])
-    scene = InteractiveScene(FrankaRobotiqSceneCfg(num_envs=1, env_spacing=2.0))
+    scene_cfg = FrankaRobotiqSceneCfg(num_envs=1, env_spacing=2.0)
+    if args_cli.record_video is not None:
+        if args_cli.record_fps <= 0:
+            raise ValueError("--record-fps must be positive.")
+        if args_cli.record_frames < 0:
+            raise ValueError("--record-frames cannot be negative.")
+        scene_cfg.recording_camera = _recording_camera_cfg()
+    scene = InteractiveScene(scene_cfg)
     sim.reset()
     controller = FrankaRobotiqController(sim, scene, args_cli.tcp_offset_z)
     controller.reset()
     bridge = JsonLineServer(args_cli.bridge_host, args_cli.bridge_port)
     publish_every = max(1, round(1.0 / (sim.get_physics_dt() * args_cli.publish_hz)))
+    recorder = None
+    record_every = 1
+    recorded_frames = 0
+    if args_cli.record_video is not None:
+        import imageio.v2 as imageio
+
+        args_cli.record_video.parent.mkdir(parents=True, exist_ok=True)
+        recorder = imageio.get_writer(args_cli.record_video, fps=args_cli.record_fps, macro_block_size=1)
+        record_every = max(1, round(1.0 / (sim.get_physics_dt() * args_cli.record_fps)))
+        print(f"[INFO] recording local video to {args_cli.record_video} at {args_cli.record_fps:g} fps")
     print("[INFO] WP1 scene ready")
     print(f"[INFO] robot bodies: {controller.robot.body_names}")
     print(f"[INFO] robot joints: {controller.robot.joint_names}")
@@ -237,9 +282,18 @@ def main() -> None:
             sim.step()
             scene.update(sim.get_physics_dt())
             step_count += 1
+            if recorder is not None and step_count % record_every == 0:
+                frame = scene["recording_camera"].data.output["rgb"][0, :, :, :3].detach().cpu().numpy()
+                recorder.append_data(frame)
+                recorded_frames += 1
+                if args_cli.record_frames and recorded_frames >= args_cli.record_frames:
+                    print(f"[INFO] recorded {recorded_frames} frames; ending validation run")
+                    break
             if step_count % publish_every == 0:
                 bridge.send(controller.state_message())
     finally:
+        if recorder is not None:
+            recorder.close()
         bridge.close()
         simulation_app.close()
 

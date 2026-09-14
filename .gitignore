@@ -17,3 +17,6 @@ artifacts/*
 !artifacts/reference_demo/reference.npz
 !artifacts/reference_demo/reference_overview.png
 !artifacts/reference_demo/position_reward_curve.png
+!artifacts/wp1_ros2_tcp_demo/
+!artifacts/wp1_ros2_tcp_demo/external_ros2_tcp_circle.mp4
+!artifacts/wp1_ros2_tcp_demo/timeline_preview.png
