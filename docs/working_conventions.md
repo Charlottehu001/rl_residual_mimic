@@ -1,5 +1,15 @@
 # Project working conventions
 
+## Priority 1 — visual evidence and teaching at every small step
+
+The user's highest-priority project workflow requirement is to learn through **immediately presented, stepwise visual results**, subject to system, safety and permission constraints. Read `AGENTS.md` for the persistent execution checklist and project memory.
+
+- Explain the purpose, execute one small technical step, save and inspect a real PNG/MP4, **present it to the user immediately**, and explain what it establishes and what it does not before advancing.
+- Saving files without showing them is not delivery. Logs, progress messages and an end-of-run video dump do not replace stepwise visual teaching.
+- For grasping, separately show settling, above-object positioning, descent, closing, lifting, holding and release. Prefer execution checkpoints. Show failures and anomalies too.
+- If visualization fails, prioritize fixing it and pause new technical stages. For administrative-only changes, show the actual diff/check rather than inventing a simulation image.
+- This corrects the 2026-09-15 failure to present already-rendered stage images before continuing. Do not repeat it.
+
 ## Visualisation in an SSH / VS Code workflow
 
 - **Standing rule — no remote interactive rendering:** this project is developed over SSH, so do not require an Isaac Sim/Isaac Lab viewport, livestream, WebRTC client, X11 forwarding, or any other remote-rendering session for normal validation.  Do not start one unless the user explicitly asks for it.
