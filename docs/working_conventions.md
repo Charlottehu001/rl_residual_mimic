@@ -1,5 +1,11 @@
 # Project working conventions
 
+## Scientific scope correction — RGB-only zero-shot, 2026-09-16
+
+The main pipeline must predict object geometry/pose, hand geometry/pose and contact from RGB. Dataset GT meshes, poses, boxes, masks, contact labels, camera world poses and known object dimensions are forbidden inference inputs, including their derived artifacts. Prior HOT3D annotation-based demonstrations are legacy geometry lessons, not RGB-only extraction or research contributions. See the mandatory protocol in `AGENTS.md`.
+
+Use pretrained models without target-sequence training/fine-tuning; disclose prompts, possible pretraining overlap, camera/scale assumptions and per-sequence optimization. Keep RGB inputs isolated under `artifacts/rgb_only/` and perception code under `perception/`. No GT evaluation unless separately authorized. Never hide RGB ambiguity using known object size or a scanned mesh.
+
 ## Priority 1 — visual evidence and teaching at every small step
 
 The user's highest-priority project workflow requirement is to learn through **immediately presented, stepwise visual results**, subject to system, safety and permission constraints. Read `AGENTS.md` for the persistent execution checklist and project memory.
