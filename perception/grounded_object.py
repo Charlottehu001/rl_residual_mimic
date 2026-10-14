@@ -15,6 +15,8 @@ def main():
     p=argparse.ArgumentParser();p.add_argument('--input',type=Path,required=True)
     p.add_argument('--output',type=Path,required=True);p.add_argument('--device',default='cpu')
     p.add_argument('--prompt',default="a rubik's cube.")
+    p.add_argument('--model-revision')
+    p.add_argument('--local-files-only',action='store_true')
     args=p.parse_args();torch.set_num_threads(4)
     manifest=json.loads((args.input/'rgb_manifest.json').read_text())
     if manifest.get('protocol')!='RGB_ONLY_ZERO_SHOT_V1' or manifest.get('annotation_payloads_read') is not False:
@@ -25,13 +27,17 @@ def main():
         if not re.fullmatch(r'[0-9]{6}\.png',name):raise ValueError('Only exported RGB filenames allowed')
         path=args.input/name
         if path.is_symlink() or path.resolve().parent!=args.input.resolve():raise ValueError('Image escapes input directory')
+        digest=record.get('input_sha256',record.get('sha256'))
+        if digest is not None and hashlib.sha256(path.read_bytes()).hexdigest()!=digest:
+            raise ValueError('RGB changed since input manifest')
         paths.append(path)
     model_id='IDEA-Research/grounding-dino-tiny'
-    revision=HfApi(token=False).model_info(model_id).sha
+    if args.local_files_only and not args.model_revision:raise ValueError('Offline run requires fixed revision')
+    revision=args.model_revision or HfApi(token=False).model_info(model_id).sha
     cache='tools/rgb_models/huggingface'
-    processor=AutoProcessor.from_pretrained(model_id,revision=revision,cache_dir=cache,token=False,trust_remote_code=False)
+    processor=AutoProcessor.from_pretrained(model_id,revision=revision,cache_dir=cache,token=False,trust_remote_code=False,local_files_only=args.local_files_only)
     model=AutoModelForZeroShotObjectDetection.from_pretrained(model_id,revision=revision,cache_dir=cache,
-        token=False,trust_remote_code=False,use_safetensors=True).to(args.device).eval().requires_grad_(False)
+        token=False,trust_remote_code=False,use_safetensors=True,local_files_only=args.local_files_only).to(args.device).eval().requires_grad_(False)
     args.output.mkdir(parents=True,exist_ok=False)
     rows=[];tiles=[]
     for path in paths:

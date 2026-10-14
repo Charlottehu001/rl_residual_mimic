@@ -14,6 +14,7 @@ from huggingface_hub import HfApi
 def main():
     p=argparse.ArgumentParser();p.add_argument('--input',type=Path,required=True)
     p.add_argument('--detections',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--device',default='cpu',choices=['cpu','cuda'])
     args=p.parse_args();torch.set_num_threads(4)
     report=json.loads((args.detections/'report.json').read_text())
     if report.get('gt_inputs_used') is not False or report.get('network_finetuned') is not False:
@@ -21,7 +22,7 @@ def main():
     model_id='facebook/sam-vit-base';revision=HfApi(token=False).model_info(model_id).sha
     common=dict(revision=revision,cache_dir='tools/rgb_models/huggingface',token=False,trust_remote_code=False)
     processor=SamProcessor.from_pretrained(model_id,**common)
-    model=SamModel.from_pretrained(model_id,use_safetensors=True,**common).eval().requires_grad_(False)
+    model=SamModel.from_pretrained(model_id,use_safetensors=True,**common).to(args.device).eval().requires_grad_(False)
     args.output.mkdir(parents=True,exist_ok=False);tiles=[];records=[]
     for row in report['frames']:
         name=row['image']
@@ -33,7 +34,7 @@ def main():
         if not row['scores']:
             records.append({'image':name,'status':'no_detection'});continue
         index=int(np.argmax(row['scores']));box=row['boxes_xyxy'][index]
-        inputs=processor(images=im,input_boxes=[[box]],return_tensors='pt')
+        inputs=processor(images=im,input_boxes=[[box]],return_tensors='pt').to(args.device)
         with torch.inference_mode():out=model(**inputs,multimask_output=False)
         masks=processor.image_processor.post_process_masks(out.pred_masks.cpu(),
             inputs['original_sizes'].cpu(),inputs['reshaped_input_sizes'].cpu())
@@ -60,7 +61,7 @@ def main():
     for i,tile in enumerate(tiles):preview.paste(tile,(0,i*288))
     preview.save(args.output/'segmentation.png')
     result={'model':model_id,'revision':revision,'prompt_source':'Grounding DINO predicted box, highest score',
-        'device':'cpu','gt_inputs_used':False,'network_finetuned':False,'manual_mask_edits':False,
+        'device':args.device,'gt_inputs_used':False,'network_finetuned':False,'manual_mask_edits':False,
         'capability':'visible object segmentation only; NOT hidden geometry or 3D reconstruction',
         'frames':records}
     (args.output/'report.json').write_text(json.dumps(result,indent=2));print('[RESULT]',args.output,flush=True)

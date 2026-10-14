@@ -21,3 +21,9 @@ artifacts/*
 !artifacts/wp1_ros2_tcp_demo/external_ros2_tcp_circle.mp4
 !artifacts/wp1_ros2_tcp_demo/timeline_preview.png
 artifacts/wp1_ros2_tcp_demo/*.log
+
+# User-licensed MANO archive: keep local, never publish.
+rl/mano_v1_2.zip
+
+# Authorized HOT3D download manifests contain expiring signed URLs.
+Hot3D*_download_urls*.json
