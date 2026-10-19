@@ -69,5 +69,6 @@
   1. 手估计略偏近；
   2. v1 用指尖深度代表物体，指尖在物体前表面，物体中心更远；
   3. 牛奶盒、芥末瓶本身形状偏胖、偏矮：长轴 ×0.58–0.63，几何平均掩盖了形状比例误差。
-- **局限**：只有 4 个物体、每个 1 帧。v2 是看过开发结果后设计的；留出物体测试前要冻结规则。
+- **局限**：只有 4 个物体、每个 1 帧。v2 是看过开发结果后设计的。
+- **冻结（2026-10-20，用户回复"ok"同意）**：v2 定为正式尺度规则，冻结说明写在 `perception/hand_ruler.py` 文件头，此后不再修改。留出物体测试只用 v2，v1 的数字作为事前规则的对照一起报告。
 - **图**：`artifacts/sam3d_v1/hand_ruler/scale_fix_chart.png`、`artifacts/sam3d_v1/hand_ruler/hand_ruler_sheet.jpg`。数据在 `artifacts/sam3d_v1/hand_ruler/gt_eval_hand_ruler.json`。

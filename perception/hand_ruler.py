@@ -10,6 +10,8 @@ Pre-registered rule (2026-10-20, fixed before any result was seen):
   4. Z_hand = median depth of the 50 hand vertices whose projections are nearest the mask.
   5. k = Z_hand / Z_obj, Z_obj = median SAM 3D point-map depth over the mask (same run as the mesh).
      metric size = SAM 3D size * k.
+Frozen 2026-10-20: rule v2 below (scale_factor_k_handpix_v2) is the scale rule for
+held-out objects; it is not changed after this date.
 No GT is read here. HaWoR's training config lists HOT3D (overlap disclosed, not an unseen claim).
 
 usage (repo root, tools/hand_mesh_env python):
