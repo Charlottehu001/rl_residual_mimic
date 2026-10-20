@@ -14,9 +14,9 @@ from matplotlib import font_manager as fm
 
 FONT = glob.glob("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")[0]
 fm.fontManager.addfont(FONT); plt.rcParams["font.family"] = fm.FontProperties(fname=FONT).get_name()
-COLORS = {"v1": "#eb6834", "v2a": "#eda100", "v2b": "#1baf7a", "v2c": "#2a78d6"}
-MARKERS = {"v1": "s", "v2a": "^", "v2b": "D", "v2c": "o"}
-NAMES = {"v1": "v1 光流+PnP", "v2a": "v2a +SAM2 轮廓校正", "v2b": "v2b +只在掩码内取点", "v2c": "v2c +掩码凸包"}
+COLORS = {"v1": "#eb6834", "v2a": "#eda100", "v2b": "#1baf7a", "v2c": "#2a78d6", "v2d": "#1baf7a", "v2c_oracle": "#eda100"}
+MARKERS = {"v1": "s", "v2a": "^", "v2b": "D", "v2c": "o", "v2d": "D", "v2c_oracle": "^"}
+NAMES = {"v1": "v1 光流+PnP", "v2a": "v2a +SAM2 轮廓校正", "v2b": "v2b +只在掩码内取点", "v2c": "v2c +掩码凸包", "v2d": "v2d +允许≤3帧空缺", "v2c_oracle": "v2c + GT 尺寸（理想感知诊断）"}
 
 
 def main(case, out, *variants):

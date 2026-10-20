@@ -16,6 +16,7 @@ from matplotlib import font_manager as fm
 
 CASES = ["can_soup_2029_072", "bottle_mustard_2573_090", "carton_milk_2075_016", "food_vegetables_2401_085"]
 LABEL = {"can_soup_2029_072": "罐头", "bottle_mustard_2573_090": "芥末瓶", "carton_milk_2075_016": "牛奶盒", "food_vegetables_2401_085": "蔬菜盒"}
+NAME = {"v1": "v1 光流+PnP", "v2c": "v2c +SAM2 凸包轮廓", "v2d": "v2d +允许≤3帧空缺", "v2c_oracle": "v2c + GT 尺寸（理想感知诊断）"}
 COLORS = ["#eb6834", "#eda100", "#2a78d6", "#1baf7a"]
 FONT = glob.glob("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")[0]
 
@@ -43,11 +44,12 @@ def main(out, *variants):
     for k, v in enumerate(variants):
         for a, key in zip(ax, ("centre_err_mm", "frames_with_pose")):
             vals = [next((r[key] for r in rows if r["variant"] == v and r["case"] == c), np.nan) for c in CASES]
-            a.bar(x + (k - (len(variants) - 1) / 2) * w, vals, w * .92, color=COLORS[k % 4], label=v)
+            a.bar(x + (k - (len(variants) - 1) / 2) * w, vals, w * .92, color=COLORS[k % 4], label=NAME.get(v, v))
     ax[0].set_ylabel("平均物体中心误差 (mm)，越低越好"); ax[1].set_ylabel("有位姿的帧数（共 150）")
     for a in ax:
         a.set_xticks(x, [LABEL[c] for c in CASES]); a.grid(axis="y", alpha=.25); a.spines[["top", "right"]].set_visible(False)
     ax[0].legend(frameon=False, fontsize=9)
+    ax[0].text(0, -.16, "注：各版本的平均值来自各自有位姿的帧，帧集合不同。", transform=ax[0].transAxes, fontsize=8, color="#666666")
     fig.suptitle("6D 跟踪各版本 × 4 个开发物体（GT 仅用于评估）", x=.01, ha="left", fontsize=12)
     fig.tight_layout(); fig.savefig(out / "tracking_summary.png")
     print("\n".join(md))
