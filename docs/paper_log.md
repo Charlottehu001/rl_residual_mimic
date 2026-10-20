@@ -133,3 +133,24 @@
   - `track_v2c_oracle/{bottle_mustard,carton_milk}*/compare_variants.png`
   - `track_v2d/*/track.mp4`
   - 每个物体的 SAM2 掩码总览：`track_v1/*/sam2/sam2_sheet.jpg`
+
+### 实验 6：SAM 3D vs InstantMesh 形状对比（章程 P2 要求，2026-10-20）
+
+- **设置**：4 个开发物体，使用与 SAM 3D 完全相同的去畸变 RGB 和预测掩码。
+  - InstantMesh 输入是掩码外框加 15% 边距裁出的 RGBA 图，再按作者的预处理。物体在原图里只有约 100 px，这对 InstantMesh 不利，需要披露。
+  - 使用项目原 baseline 的直接网格版（instant-mesh-large），Zero123++ 75 步，seed 42，不训练。
+  - 原脚本 `perception/instantmesh_run.py` 被旧冻结协议记录了哈希，所以不改它。改为通过 `perception/instantmesh_p2.py` 只替换输入目录检查和离线权重路径。
+- **评估**：隔离 GT，与实验 1 相同的相似变换对齐 + Chamfer。
+
+| 物体 | SAM 3D Chamfer (mm) | InstantMesh Chamfer (mm) | InstantMesh 三边比例（GT） |
+|---|---|---|---|
+| 罐头 | 1.67 | 4.49 | 0.91:0.93:1（0.80:0.86:1） |
+| 芥末瓶 | 5.28 | 8.57 | 0.69:0.89:1（0.32:0.44:1） |
+| 牛奶盒 | 6.91 | 11.76 | 0.97:0.97:1（0.38:0.38:1） |
+| 蔬菜盒 | 0.88 | 7.82 | 0.16:0.97:1（0.21:0.70:1） |
+
+- **结论**：
+  - SAM 3D 在 4/4 个物体上形状误差更小，Chamfer 是 InstantMesh 的 1/9 到 1/1.6。
+  - 从图上看，InstantMesh 的罐头是一段没有盖子的开口筒，牛奶盒接近正方体，芥末瓶是团块。
+  - InstantMesh 没有米制尺度，所以不比较尺寸。
+- **局限**：每个物体只有 1 张图，未做跟踪对比。图：`artifacts/sam3d_v1/instantmesh_dev/sam3d_vs_instantmesh.jpg`。
