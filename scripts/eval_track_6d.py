@@ -50,7 +50,7 @@ def main(track_dir, tar_path, oid, gt_glb):
     gt_mask = np.zeros((1408, 1408), np.uint8)
     gp, _ = cv2.projectPoints(gm.vertices, cv2.Rodrigues(Tg0[:3, :3])[0], Tg0[:3, 3], K, None)
     cv2.fillConvexPoly(gt_mask, cv2.convexHull(gp.reshape(-1, 2).astype(np.int32)), 1)
-    im = cv2.imread(str(track_dir / "frames" / f"{start:06d}.png"))
+    im = cv2.imread(str(Path(rep.get("frames_dir", track_dir / "frames")) / f"{start:06d}.png"))
     cs, _ = cv2.findContours(gt_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     cv2.drawContours(im, cs, -1, (40, 40, 230), 2); cv2.circle(im, tuple(uv.astype(int)), 5, (40, 40, 230), -1)
     cv2.putText(im, "HOT3D GT CAD hull (eval only)", (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (40, 40, 230), 3)
