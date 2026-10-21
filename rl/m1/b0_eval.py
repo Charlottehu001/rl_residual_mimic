@@ -24,8 +24,9 @@ parser = argparse.ArgumentParser(add_help=False)
 parser.add_argument('--case', required=True)
 parser.add_argument('--num_envs', type=int, default=16)
 parser.add_argument('--perturb', default='none',
-                    choices=['none', 'random', 'sweep_xy', 'sweep_yaw', 'sweep_mass', 'sweep_friction'])
+                    choices=['none', 'random', 'sweep_xy', 'sweep_yaw', 'sweep_mass', 'sweep_friction', 'sweep_scale'])
 parser.add_argument('--seed', type=int, default=0)
+parser.add_argument('--nominal_root', type=Path, default=Path('artifacts/m1_b0/nominal'))
 parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--video', action='store_true', help='tiled per-env video of the first 16 envs')
 args, remaining = parser.parse_known_args()
@@ -58,16 +59,25 @@ FrankaRobotiqSceneCfg = control.FrankaRobotiqSceneCfg
 
 TCP_OFFSET_Z = 0.165
 ROBOTIQ = 'Robot/Robotiq_2F_85_edit/Robotiq_2F_85/'
-RANGES = dict(xy_radius_m=0.05, yaw_deg=30.0, mass_scale=(0.5, 2.0), friction_scale=(0.5, 1.2))
+# contact filters 0/1 = inner fingers (pads), 2 = table, then the remaining gripper links (same order as below)
+GRIPPER_EXTRA_LINKS = ['left_inner_knuckle', 'left_outer_finger', 'left_outer_knuckle',
+                       'right_inner_knuckle', 'right_outer_finger', 'right_outer_knuckle', 'base_link']
+LEFT_IDX, RIGHT_IDX = [0, 3, 4, 5], [1, 6, 7, 8]      # left / right finger assemblies
+GRIPPER_IDX = [0, 1, 3, 4, 5, 6, 7, 8, 9]
+RANGES = dict(xy_radius_m=0.05, yaw_deg=30.0, mass_scale=(0.5, 2.0), friction_scale=(0.5, 1.2), size_scale=(0.9, 1.1))
 SWEEPS = dict(sweep_xy=[0.0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08],
               sweep_yaw=[0.0, 5.0, 10.0, 15.0, 20.0, 30.0, 45.0, 60.0],
               sweep_mass=[0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0],
-              sweep_friction=[1.2, 1.0, 0.8, 0.6, 0.5, 0.4, 0.3, 0.2])
+              sweep_friction=[1.2, 1.0, 0.8, 0.6, 0.5, 0.4, 0.3, 0.2],
+              sweep_scale=[0.85, 0.9, 0.95, 1.0, 1.0, 1.05, 1.1, 1.15])
+# size_scale applies only to nominals whose meta sets object.size_randomization (M1 v1.3 GT nominals);
+# the earlier D01/D03 runs had no size term and are reproduced unchanged.
 
 
-def sample_perturbations(n, mode, seed):
+def sample_perturbations(n, mode, seed, size_rand=False):
     g = np.random.default_rng(seed)
-    p = dict(dx=np.zeros(n), dy=np.zeros(n), yaw_deg=np.zeros(n), mass_scale=np.ones(n), friction_scale=np.ones(n))
+    p = dict(dx=np.zeros(n), dy=np.zeros(n), yaw_deg=np.zeros(n), mass_scale=np.ones(n), friction_scale=np.ones(n),
+             size_scale=np.ones(n))
     if mode == 'random':
         r = RANGES['xy_radius_m'] * np.sqrt(g.uniform(0, 1, n))  # uniform over the disk
         a = g.uniform(0, 2 * np.pi, n)
@@ -76,6 +86,7 @@ def sample_perturbations(n, mode, seed):
         lo, hi = RANGES['mass_scale']
         p['mass_scale'] = np.exp(g.uniform(np.log(lo), np.log(hi), n))
         p['friction_scale'] = g.uniform(*RANGES['friction_scale'], n)
+        p['size_scale'] = g.uniform(*RANGES['size_scale'], n) if size_rand else np.ones(n)
     elif mode.startswith('sweep'):
         levels = SWEEPS[mode]
         if n % len(levels):
@@ -90,6 +101,8 @@ def sample_perturbations(n, mode, seed):
             p['yaw_deg'] = level * np.where(k % 2 == 0, 1, -1)
         elif mode == 'sweep_mass':
             p['mass_scale'] = level
+        elif mode == 'sweep_scale':
+            p['size_scale'] = level
         else:
             p['friction_scale'] = level
         p['level'] = level
@@ -97,7 +110,7 @@ def sample_perturbations(n, mode, seed):
 
 
 def main():
-    case_dir = Path('artifacts/m1_b0/nominal') / args.case
+    case_dir = args.nominal_root / args.case
     meta = json.loads((case_dir / 'meta.json').read_text())
     nom = np.load(case_dir / 'nominal.npz')
     if args.output.exists():
@@ -126,7 +139,8 @@ def main():
     prefix = '{ENV_REGEX_NS}/' + ROBOTIQ
     cfg.finger_contact = ContactSensorCfg(
         prim_path='{ENV_REGEX_NS}/Object', update_period=0., history_length=1,
-        filter_prim_paths_expr=[prefix + 'left_inner_finger', prefix + 'right_inner_finger', '{ENV_REGEX_NS}/Table'])
+        filter_prim_paths_expr=[prefix + 'left_inner_finger', prefix + 'right_inner_finger', '{ENV_REGEX_NS}/Table']
+        + [prefix + b for b in GRIPPER_EXTRA_LINKS])
     if args.video:
         cfg.tiled_camera = TiledCameraCfg(
             prim_path='{ENV_REGEX_NS}/RecCam', update_period=0., height=240, width=320, data_types=['rgb'],
@@ -134,6 +148,16 @@ def main():
 
     sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=dt, device=args.device))
     scene = InteractiveScene(cfg)
+    size_rand = bool(meta['object'].get('size_randomization'))
+    pert = sample_perturbations(n, args.perturb, args.seed, size_rand)
+    if args.perturb == 'sweep_scale' and not size_rand:
+        raise ValueError('nominal has no size randomization')
+    from pxr import UsdGeom as _G
+    for e in range(n):  # uniform object size scale, before physics starts (mass set explicitly below)
+        prim = sim.stage.GetPrimAtPath(f'/World/envs/env_{e}/Object')
+        xf = _G.Xformable(prim)
+        op = next((o for o in xf.GetOrderedXformOps() if o.GetOpType() == _G.XformOp.TypeScale), None) or xf.AddScaleOp()
+        op.Set(tuple([float(pert['size_scale'][e])] * 3))
     for e in range(n):  # known Robotiq mechanical neighbours (from meta, CAD-derived)
         base = f'/World/envs/env_{e}/{ROBOTIQ}'
         for a, b in meta['robot_filtered_pairs']:
@@ -158,7 +182,6 @@ def main():
     # ---- reset robot + perturbed object ----
     robot.write_joint_state_to_sim(robot.data.default_joint_pos.clone(), robot.data.default_joint_vel.clone())
     robot.reset()
-    pert = sample_perturbations(n, args.perturb, args.seed)
     origins = scene.env_origins
     pos = torch.tensor(init[:3], device=dev).repeat(n, 1) + origins
     pos[:, 0] += torch.tensor(pert['dx'], device=dev, dtype=torch.float32)
@@ -222,7 +245,10 @@ def main():
     hold_steps = 0
     withdraw_finger_force_max = torch.zeros(n, device=dev)
     snap = {}
+    trace = dict(step=[], phase=[], tcp_cmd=[], tcp_act=[], grip=[], obj=[], clamped=[], finger_force=[], finger_bodies=[])
+    finger_ids = [robot.body_names.index(b) for b in ('left_inner_finger', 'right_inner_finger')]  # env 0, read-only audit
     ph_id = {k: i for i, k in enumerate(names)}
+    carry_phases = set(meta.get('carry_phases', ['hold']))
     t0 = time.time()
     for k in range(T):
         # ---- nominal command (open loop, identical for all envs) ----
@@ -236,7 +262,8 @@ def main():
         q = robot.data.joint_pos[:, arm.joint_ids]
         target = ik.compute(hpos_b, hquat_b, jac, q)
         lim = robot.data.soft_joint_pos_limits[:, arm.joint_ids]
-        robot.set_joint_position_target(torch.clamp(target, lim[..., 0], lim[..., 1]), joint_ids=arm.joint_ids)
+        clamped_t = torch.clamp(target, lim[..., 0], lim[..., 1])
+        robot.set_joint_position_target(clamped_t, joint_ids=arm.joint_ids)
         closed = 1.0 - torch.clamp(width[k], 0, GRIPPER_MAX_WIDTH_M) / GRIPPER_MAX_WIDTH_M
         robot.set_joint_position_target((closed * GRIPPER_CLOSED_JOINT_RAD).repeat(n, 1), joint_ids=grip_id)
         scene.write_data_to_sim()
@@ -247,18 +274,26 @@ def main():
         # ---- scoring (simulator state, never fed back) ----
         name = names[phase[k]]
         lp, lq, bottom = obj_state()
-        f = contact.data.force_matrix_w[:, 0]  # (n, 3 filters, 3)
+        f = contact.data.force_matrix_w[:, 0]  # (n, filters, 3)
         fn = torch.linalg.vector_norm(f, dim=-1)
-        if name == 'hold':
+        left_f, right_f = fn[:, LEFT_IDX].sum(1), fn[:, RIGHT_IDX].sum(1)
+        if name in carry_phases:
             hp = robot.data.body_pose_w[:, hand_id]
             rel = quat_apply_inverse(hp[:, 3:], obj.data.root_pose_w[:, :3] - hp[:, :3])
             hold_rel0 = rel.clone() if hold_rel0 is None else hold_rel0
             hold_drift = torch.maximum(hold_drift, torch.linalg.vector_norm(rel - hold_rel0, dim=1))
             hold_bottom_min = torch.minimum(hold_bottom_min, bottom)
-            hold_two_finger += ((fn[:, 0] > 0.05) & (fn[:, 1] > 0.05)).float()
+            hold_two_finger += ((left_f > 0.05) & (right_f > 0.05)).float()   # both finger assemblies, not the base
             hold_steps += 1
         if name in ('withdraw', 'observe_clear'):
-            withdraw_finger_force_max = torch.maximum(withdraw_finger_force_max, fn[:, :2].max(1).values)
+            withdraw_finger_force_max = torch.maximum(withdraw_finger_force_max, fn[:, GRIPPER_IDX].max(1).values)
+        if k % stride == 0:
+            tcp_act = torch.cat(combine_frame_transforms(hpos_b, hquat_b, tcp_off, ident), 1)
+            trace['step'].append(k); trace['phase'].append(int(phase[k]))
+            trace['tcp_cmd'].append(tcp_cmd[0].cpu().numpy()); trace['tcp_act'].append(tcp_act[0].cpu().numpy())
+            trace['grip'].append(float(robot.data.joint_pos[0, grip_id[0]])); trace['obj'].append(torch.cat([lp[0], lq[0]]).cpu().numpy())
+            trace['clamped'].append(int((clamped_t[0] != target[0]).sum())); trace['finger_force'].append(fn[0].cpu().numpy())
+            trace['finger_bodies'].append((robot.data.body_pose_w[0, finger_ids, :3] - origins[0]).cpu().numpy())
         last_of_phase = k == T - 1 or phase[k + 1] != phase[k]
         if last_of_phase:
             snap[name] = dict(pos=lp.clone(), quat=lq.clone(), bottom=bottom.clone(),
@@ -274,6 +309,7 @@ def main():
             print(f'step {k}/{T} {name} {time.time() - t0:.0f}s', flush=True)
     if args.video:
         writer.close()
+    np.savez_compressed(args.output / 'trace_env0.npz', **{k: np.array(v) for k, v in trace.items()})
 
     # ---- success checks (thresholds from the case's predeclared acceptance) ----
     acc = meta['acceptance']
@@ -296,6 +332,8 @@ def main():
         withdraw_axis_still=wd_axis_deg < 5.0,
         withdraw_no_finger_contact=withdraw_finger_force_max < 0.05,
     )
+    if meta.get('two_finger_check'):
+        checks['carry_two_finger_95'] = hold_two_finger / max(hold_steps, 1) >= 0.95
     success = torch.stack(list(checks.values())).all(0)
     per_env = []
     for e in range(n):
@@ -311,7 +349,8 @@ def main():
                    check_rates={k: float(v.float().mean()) for k, v in checks.items()},
                    goal='absolute nominal place location = planned rest XY + RGB displacement (fixed world target)',
                    control='open-loop nominal, no object feedback, no residual', wall_time_s=time.time() - t0,
-                   source_single_env_result=meta['source_result'], nominal_sha_source=meta['source_report_sha256'])
+                   source_single_env_result=meta.get('source_result'), nominal_sha_source=meta.get('source_report_sha256'),
+                   nominal_source=meta.get('nominal_source'))
     (args.output / 'summary.json').write_text(json.dumps(summary, indent=2))
     (args.output / 'per_env.json').write_text(json.dumps(per_env, indent=1))
     print(json.dumps({k: summary[k] for k in ('success_rate', 'check_rates', 'wall_time_s')}, indent=1))
