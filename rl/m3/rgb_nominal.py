@@ -24,8 +24,11 @@ Rules (written before running, 2026-10-23). Everything not listed is identical t
              observes the object position itself, as in the GT arm), resting on the table. The place goal is the CAD
              origin carried rigidly with the planned RGB place pose. nominal_source='rgb'.
 
+  oracle     diagnostic arm (--oracle): identical, but the tracker ran with the GT-size scale (geometric-mean CAD extent,
+             artifacts/m3_rgb/<case>/oracle_scale.json); nominal_source='rgb_oracle_size', never mixed with the RGB arm.
+
 usage (isaaclab env, repo root):
-  PYTHONPATH=tools/hand_tracking_toolkit python -m rl.m3.rgb_nominal can_soup carton_milk bottle_bbq
+  PYTHONPATH=tools/hand_tracking_toolkit python -m rl.m3.rgb_nominal [--oracle] can_soup carton_milk bottle_bbq
 """
 import hashlib
 import json
@@ -48,7 +51,7 @@ import rl.m1.gt_nominal as G
 ROOT = Path('artifacts/m3_rgb')
 GT_NOM = Path('artifacts/m1_b0/nominal_gt')
 OUT = Path('artifacts/m3_rgb/nominal_rgb')
-TRACK = {'can_soup': ROOT / 'can_soup/track_v2d', 'bottle_bbq': ROOT / 'bottle_bbq/track_v2d',
+TRACK_RGB = {'can_soup': ROOT / 'can_soup/track_v2d', 'bottle_bbq': ROOT / 'bottle_bbq/track_v2d',
          'carton_milk': Path('artifacts/sam3d_v1/track_v2d/carton_milk_2075_016')}
 TIP_NEAR_RGB = 0.030
 MOVE_SPEED = 0.05     # m/s, smoothed over 5 frames
@@ -68,15 +71,22 @@ def cluster_simplify(mesh, cell):
     return trimesh.Trimesh(V, F, process=False)
 
 
+VARIANT = ''   # '' (RGB arm) or '_oracle' (GT-size diagnostic)
+
+
 def load_world(name):
     d = ROOT / name
+    TRACK = {k: Path(str(v) + VARIANT) if VARIANT else v for k, v in TRACK_RGB.items()}
+    if VARIANT and name == 'carton_milk':
+        TRACK['carton_milk'] = ROOT / 'carton_milk/track_v2d_oracle'
     tr = json.load(open(TRACK[name] / 'track.json'))
     npz = np.load(TRACK[name] / 'object_mesh_metric.npz')
     mesh = cluster_simplify(trimesh.Trimesh(npz['vertices'], npz['faces'], process=False), CLUSTER_M)
-    cam = np.load(d / 'camera/camera_motion.npz'); Tw = {int(f): T for f, T in zip(cam['frames'], cam['T_world_from_cam'])}
+    cam = np.load(d / f'camera{VARIANT}/camera_motion.npz'); Tw = {int(f): T for f, T in zip(cam['frames'], cam['T_world_from_cam'])}
     hands = np.load(d / 'hands/hands.npz'); H = {int(f): v for f, v in zip(hands['frames'], hands['landmarks_thumb_index_wrist'])}
     off = json.load(open(d / 'local/offset.json'))['run_offset'] if (d / 'local/offset.json').exists() else 0
     tr['start_frame'] += off
+    tr['_track_dir'] = str(TRACK[name])
     frames = {}
     for p in tr['poses']:
         f = p['frame'] + off
@@ -168,6 +178,7 @@ def build(name):
     gmeta = json.loads((GT_NOM / name / 'meta.json').read_text())
     oid = G.DEV[name]
     mesh, frames, tr, side = load_world(name)
+    track_dir = tr['_track_dir']
     start_frame = gmeta['move_start']
     fs, a, b, speed = carry_window(frames, start_frame)
     win = [f for f in fs if a <= f <= b]
@@ -279,19 +290,19 @@ def build(name):
     T_true_place = G.Tm(R1, place) @ T_rc
     init_pose = [*T_true0[:3, 3].tolist(), *G.wxyz(T_true0[:3, :3])]
 
-    out = OUT / name
+    out = Path(str(OUT) + VARIANT) / name
     out.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out / 'nominal.npz', time_s=np.arange(len(tcp)) * G.DT, phase_id=np.array(phase, np.int16),
                         tcp_command_base=tcp.astype(np.float32), gripper_width_m=np.array(width, np.float32))
     shutil.copy(GT_NOM / name / 'object.usda', out / 'object.usda')
     meta = dict(gmeta)
     meta.update(
-        case_id=name, nominal_source='rgb', oracle_perception_arm=False,
+        case_id=name, nominal_source='rgb' + ('_oracle_size' if VARIANT else ''), oracle_perception_arm=False,
         gt_used=['GT object motion: clip selection and input frame (charter v2.0 sec.6c)',
                  'HOT3D CAD + GT object pose at the reference frame: simulated "real" object and its rotation relative to the '
-                 'RGB mesh (evaluation world only, not used by the plan)'],
+                 'RGB mesh (evaluation world only, not used by the plan)'] + (['GT CAD size for the tracked mesh scale (diagnostic arm)'] if VARIANT else []),
         perception=dict(hand='HaWoR (perception/hand_track_window.py)', hand_side=side,
-                        object='SAM 3D + hand-ruler v2 + tracker v2d', track_dir=str(TRACK[name]),
+                        object='SAM 3D + hand-ruler v2 + tracker v2d', track_dir=track_dir,
                         camera='perception/camera_motion.py', reference_frame=ref),
         move_start=a, move_end=b, move_window_rule=f'smoothed RGB object speed > {MOVE_SPEED} m/s',
         place_displacement_world_m=(T_true_place[:3, 3] - T_true0[:3, 3]).tolist(),
@@ -315,5 +326,8 @@ def build(name):
 
 if __name__ == '__main__':
     sys.setrecursionlimit(10000)
-    for n in sys.argv[1:]:
+    names = sys.argv[1:]
+    if names and names[0] == '--oracle':
+        VARIANT = '_oracle'; names = names[1:]
+    for n in names:
         build(n)

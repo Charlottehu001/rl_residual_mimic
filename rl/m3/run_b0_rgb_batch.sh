@@ -6,8 +6,8 @@ set -u
 cd "$(dirname "$0")/../.."
 export OMNI_KIT_ACCEPT_EULA=YES
 PY=~/miniconda3/envs/isaaclab/bin/python
-R=artifacts/m3_rgb/runs_rgb
-N=artifacts/m3_rgb/nominal_rgb
+R=${R_OUT:-artifacts/m3_rgb/runs_rgb}
+N=${N_ROOT:-artifacts/m3_rgb/nominal_rgb}
 mkdir -p $R
 wait_clear() {
   while ps -eo etimes,cmd | awk '$2 ~ /isaaclab\/bin\/python/ && $1 < 90' | grep -q .; do sleep 15; done
