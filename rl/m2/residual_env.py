@@ -55,7 +55,7 @@ ACTION_SMOOTH = 0.5      # applied = 0.5*previous applied + 0.5*tanh(a): first-o
 
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
-                 obs_noise=True, fixed_pert=None, early_term=True):
+                 obs_noise=True, fixed_pert=None, early_term=True, retarget=None):
         self.case_dir = Path(case_dir)
         self.meta = meta = json.loads((self.case_dir / 'meta.json').read_text())
         nom = np.load(self.case_dir / 'nominal.npz')
@@ -73,6 +73,11 @@ class ResidualEnv(VecEnv):
         self.gen = np.random.default_rng(seed)
         self.fixed_pert = fixed_pert
         self.early_term = early_term   # eval: run every env to the end, score like b0_eval
+        # B1 baseline: shift the nominal TCP by the *estimated* initial object XY offset (no RL). The shift is full
+        # through 'close', ramps linearly to zero over 'lift', and is zero afterwards (grasp re-targeted, transport and
+        # place kept nominal so the fixed world target is still aimed at). 'bounded' clips the shift to the residual box.
+        self.retarget = retarget          # None | 'full' | 'bounded'
+        self.retarget_shift = None
 
         # ---- scene (identical to b0_eval) ----
         cfg = control.FrankaRobotiqSceneCfg(num_envs=n, env_spacing=2.0, replicate_physics=False)
@@ -181,6 +186,11 @@ class ResidualEnv(VecEnv):
         self.is_hold = torch.tensor([self.names[i] in self.carry_phases for i in range(len(self.names))], device=device)
         self.is_post = torch.tensor([self.names[i] in POST for i in range(len(self.names))], device=device)
         self.is_wd = torch.tensor([self.names[i] in ('withdraw', 'observe_clear') for i in range(len(self.names))], device=device)
+        w = torch.zeros(self.T, device=device)
+        k_lift = (self.phase == ph['lift']).nonzero().flatten()
+        w[:int(k_lift.min())] = 1.0
+        w[k_lift] = torch.linspace(1.0, 0.0, len(k_lift), device=device)
+        self.retarget_w = w
 
         # ---- per-env state ----
         self.pert = {k: torch.zeros(n, device=device) for k in ('dx', 'dy', 'yaw_deg', 'mass_scale', 'friction_scale')}
@@ -258,6 +268,15 @@ class ResidualEnv(VecEnv):
         self.prev_action[ids] = 0
         self.obs_bias[ids, :3] = torch.randn(n, 3, device=dev) * OBS_NOISE['pos_bias_m']
         self.obs_bias[ids, 3] = torch.randn(n, device=dev) * OBS_NOISE['yaw_bias_rad']
+        if self.retarget:
+            if self.retarget_shift is None:
+                self.retarget_shift = torch.zeros(self.num_envs, 3, device=dev)
+            est_off = torch.stack([self.pert['dx'][ids], self.pert['dy'][ids], torch.zeros(n, device=dev)], 1)
+            if self.use_obs_noise:
+                est_off = est_off + self.obs_bias[ids, :3] * torch.tensor([1., 1., 0.], device=dev)
+            if self.retarget == 'bounded':
+                est_off = est_off.clamp(-RES_POS_M, RES_POS_M)
+            self.retarget_shift[ids] = est_off
         self.hold_bottom_min[ids] = 1e9
         self.hold_started[ids] = False
         self.hold_drift[ids] = 0
@@ -331,7 +350,10 @@ class ResidualEnv(VecEnv):
         for i in range(DECIMATION):
             kk = torch.clamp(self.k, max=self.T - 1)
             nom = self.cmd[kk]
-            tcp_cmd = torch.cat([nom[:, :3] + d_pos, quat_mul(d_q, nom[:, 3:])], 1)
+            shift = d_pos
+            if self.retarget:
+                shift = shift + self.retarget_shift * self.retarget_w[kk][:, None]
+            tcp_cmd = torch.cat([nom[:, :3] + shift, quat_mul(d_q, nom[:, 3:])], 1)
             hand_cmd = torch.cat(combine_frame_transforms(tcp_cmd[:, :3], tcp_cmd[:, 3:], -self.tcp_off, self.ident), 1)
             hpos_b, hquat_b, _, _ = self._tcp_actual()
             self.ik.set_command(hand_cmd)
