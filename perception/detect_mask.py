@@ -1,7 +1,8 @@
 """Text-prompted box (Grounding DINO tiny) -> SAM mask for one RGB image.
 
 The prompt is disclosed in report.json. No GT is read. Local weights only.
-usage: python perception/detect_mask.py IMAGE "PROMPT." OUT_DIR
+usage: python perception/detect_mask.py IMAGE "PROMPT." OUT_DIR [--no-border]
+--no-border (M3, 2026-10-23): ignore boxes within 10 px of the image border (cut-off objects), then highest score.
 """
 import json
 import sys
@@ -19,7 +20,7 @@ def snap(name):
     return next((HF / f"models--{name}" / "snapshots").iterdir())
 
 
-def main(image, prompt, out):
+def main(image, prompt, out, flag=None):
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
     im = Image.open(image).convert("RGB")
     dp = snap("IDEA-Research--grounding-dino-tiny")
@@ -34,7 +35,13 @@ def main(image, prompt, out):
     del det; torch.cuda.empty_cache()
     if not boxes:
         raise SystemExit("no detection")
-    box, score = max(boxes, key=lambda x: x[1])
+    cand = boxes
+    if flag == "--no-border":
+        W, H = im.size
+        cand = [x for x in boxes if x[0][0] > 10 and x[0][1] > 10 and x[0][2] < W - 10 and x[0][3] < H - 10]
+        if not cand:
+            raise SystemExit("no detection away from the border")
+    box, score = max(cand, key=lambda x: x[1])
     sp = snap("facebook--sam-vit-base")
     sproc = SamProcessor.from_pretrained(sp, local_files_only=True)
     sam = SamModel.from_pretrained(sp, local_files_only=True).cuda().eval()
@@ -52,7 +59,7 @@ def main(image, prompt, out):
     ov.save(out / "mask_overlay.jpg", quality=90)
     json.dump({"image": str(image), "prompt": prompt, "detector": f"grounding-dino-tiny@{dp.name}",
                "segmenter": f"sam-vit-base@{sp.name}", "all_boxes": boxes, "selected_box": box,
-               "selected_score": score, "mask_pixels": int(mask.sum()), "gt_used": False},
+               "selected_score": score, "selection": flag or "highest score", "mask_pixels": int(mask.sum()), "gt_used": False},
               open(out / "mask_report.json", "w"), indent=1)
     print("boxes", len(boxes), "score", round(score, 3), "mask_px", int(mask.sum()))
 
