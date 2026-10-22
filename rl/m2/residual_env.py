@@ -49,6 +49,7 @@ CARRY = ('lift', 'hold', 'transport', 'lower_place')
 POST = ('release', 'after_release', 'withdraw', 'observe_clear')
 NUM_ACTIONS = 7
 SUCCESS_BONUS = 20.0
+REACH_SCALE_M = 0.05     # rev.2: 0.02 saturated at 3-5 cm offsets (no gradient)
 ACTION_SMOOTH = 0.5      # applied = 0.5*previous applied + 0.5*tanh(a): first-order low-pass on the residual
 
 
@@ -294,8 +295,17 @@ class ResidualEnv(VecEnv):
         nom_now = self.cmd[kk]
         nom_ahead = self.cmd[k_ahead]
         obj_in_tcp_p, obj_in_tcp_q = subtract_frame_transforms(tp, tq, est_p, est_q)
+        # explicit perturbation features from the *estimate*: object offset from the nominal start pose, and the
+        # nominal TCP re-expressed on the estimated object minus the nominal TCP (rigid re-targeting hint)
+        delta_p = est_p - self.init_pose[None, :3]
+        q_rel = quat_mul(est_q, quat_inv(self.init_pose[None, 3:]).expand(n, -1))
+        yaw_rel = torch.atan2(2 * (q_rel[:, 0] * q_rel[:, 3] + q_rel[:, 1] * q_rel[:, 2]),
+                              1 - 2 * (q_rel[:, 2] ** 2 + q_rel[:, 3] ** 2))
+        des_p, des_q = combine_frame_transforms(est_p, est_q, self.tcp_in_obj[kk, :3], self.tcp_in_obj[kk, 3:])
+        hint = torch.cat([delta_p, torch.sin(yaw_rel)[:, None], torch.cos(yaw_rel)[:, None], des_p - nom_now[:, :3],
+                          quat_mul(des_q, quat_inv(nom_now[:, 3:]))], 1)
         policy = torch.cat([q, qd * 0.1, tp, tq, grip, nom_now, nom_ahead - nom_now, self.width[kk][:, None],
-                            est_p, est_q, obj_in_tcp_p, obj_in_tcp_q, phase_1h, tfrac, self.prev_action], 1)
+                            est_p, est_q, obj_in_tcp_p, obj_in_tcp_q, hint, phase_1h, tfrac, self.prev_action], 1)
         f = self.contact.data.force_matrix_w[:, 0]
         fn = torch.linalg.vector_norm(f, dim=-1)
         ov = self.obj.data.root_vel_w
@@ -353,7 +363,7 @@ class ResidualEnv(VecEnv):
         des_p, des_q = combine_frame_transforms(lp, lq, gp, gq)
         reach_err = torch.linalg.vector_norm(tp - des_p, dim=1)
         pre = self.is_pre[ph]
-        terms['reach'] = pre.float() * torch.exp(-reach_err / 0.02)
+        terms['reach'] = pre.float() * torch.exp(-reach_err / REACH_SCALE_M)
         # track: object vs reference trajectory
         ref = self.ref_obj[kk]
         track_err = torch.linalg.vector_norm(lp - ref[:, :3], dim=1)
