@@ -2,7 +2,7 @@
 may select clips; nothing else). Same rules as the dev objects:
   candidates  clips where the object is the sole mover (start-end displacement >= 0.20 m, every other object < 0.05 m),
               run = the candidate plus its index neighbours (time-continuous recording), largest displacement first,
-              at most MAX_CAND (20, as many as the dev objects got) per object;
+              all of them (MAX_CAND);
   screen      scripts/screen_pickplace_clips.screen (free -> one hand -> free elsewhere, >= 15 cm);
   choice      later, in rl/m1/gt_nominal.candidates order (shortest object path, no hand-over) -- not decided here.
 Only clip tars are downloaded (public HOT3D train_aria); no perception is run on test objects here.
@@ -20,7 +20,7 @@ from screen_pickplace_clips import screen  # noqa: E402
 D = Path('artifacts/object_selection_v1')
 TAR = Path('tools/hot3d_data')
 URL = 'https://huggingface.co/datasets/bop-benchmark/hot3d/resolve/main/train_aria/clip-{:06d}.tar'
-MAX_CAND = 20   # dev objects had ~19 candidates screened each
+MAX_CAND = 1000   # all sole-mover candidates (first pass used 6, then 20; 11/12 had only hand-overs)
 
 
 def fetch(c):
