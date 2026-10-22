@@ -49,6 +49,7 @@ CARRY = ('lift', 'hold', 'transport', 'lower_place')
 POST = ('release', 'after_release', 'withdraw', 'observe_clear')
 NUM_ACTIONS = 7
 SUCCESS_BONUS = 20.0
+LIFT_BONUS = 5.0         # rev.3: sparse bonus at the end of 'lift' (object off the table in a two-finger grasp)
 REACH_SCALE_M = 0.05     # rev.2: 0.02 saturated at 3-5 cm offsets (no gradient)
 ACTION_SMOOTH = 0.5      # applied = 0.5*previous applied + 0.5*tanh(a): first-order low-pass on the residual
 DELTA_GAIN = 5.0         # rev.3 'delta' mode: dense terms become K*(phi_t - phi_{t-1}) (potential-based shaping)
@@ -423,6 +424,13 @@ class ResidualEnv(VecEnv):
         terms['action'] = -0.05 * (a * a).sum(1)
         fell = (lp[:, 2] < -0.05) | (carry & (track_err > 0.25))
         terms['fell'] = -2.0 * fell.float()
+        nxt_ph = self.phase[torch.clamp(kk + DECIMATION, max=self.T - 1)]
+        lift_end = (ph == self.ph['lift']) & (nxt_ph != self.ph['lift'])
+        terms['lift_bonus'] = LIFT_BONUS * (lift_end & two & (bottom > self.acc['hold_min_object_bottom_m'])).float()
+        if self.reward_terms is not None and 'mimic' in self.reward_terms:
+            # plumbing test: supervised-like reward, applied position residual vs the (true) rigid re-targeting shift
+            target = torch.clamp(des_p - self.cmd[kk, :3], -RES_POS_M, RES_POS_M)
+            terms['mimic'] = -pre.float() * torch.linalg.vector_norm(d_pos - target, dim=1) / RES_POS_M
         for k_, v in terms.items():
             if self.reward_terms is None or k_ in self.reward_terms:
                 rew += v * self.reward_scale
