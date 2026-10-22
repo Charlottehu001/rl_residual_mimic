@@ -1,0 +1,130 @@
+"""M2: evaluate a residual policy (or zero residual) under the B0 perturbation protocol.
+
+Outputs per_env.json / summary.json in the rl/m1/b0_eval format so rl/m1/b0_report.py can plot them.
+
+usage (isaaclab env):
+  python -m rl.m2.eval --case can_soup --checkpoint artifacts/m2/runs/can_soup_v1/model_final.pt \
+      --perturb random --seed 0 --num_envs 64 --output artifacts/m2/eval/can_soup_random_s0 --headless [--video]
+"""
+import argparse
+import json
+import math
+import sys
+import time
+from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument('--case', required=True)
+parser.add_argument('--checkpoint', default=None, help='omit for zero residual (B0 through the same code path)')
+parser.add_argument('--num_envs', type=int, default=64)
+parser.add_argument('--perturb', default='random')
+parser.add_argument('--seed', type=int, default=0)
+parser.add_argument('--nominal_root', type=Path, default=Path('artifacts/m1_b0/nominal_gt'))
+parser.add_argument('--output', type=Path, required=True)
+parser.add_argument('--video', action='store_true')
+parser.add_argument('--no_obs_noise', action='store_true')
+args, remaining = parser.parse_known_args()
+if args.video and '--enable_cameras' not in remaining:
+    remaining.append('--enable_cameras')
+sys.argv = [sys.argv[0], *remaining]
+from franka_robotiq_env import isaac_ros2_control as control  # noqa: E402
+
+app = control.simulation_app
+device = control.args_cli.device
+
+import numpy as np  # noqa: E402
+import torch  # noqa: E402
+
+from rl.m1.b0_eval_lib import RANGES, SWEEPS, sample_perturbations  # noqa: E402
+from rl.m2.residual_env import DECIMATION, RES_POS_M, RES_ROT_RAD, RES_WIDTH_M, ResidualEnv  # noqa: E402
+
+
+def main():
+    if args.output.exists():
+        raise ValueError('Refusing to overwrite a run directory')
+    args.output.mkdir(parents=True)
+    meta = json.loads((args.nominal_root / args.case / 'meta.json').read_text())
+    size_rand = bool(meta['object'].get('size_randomization'))
+    pert = sample_perturbations(args.num_envs, args.perturb, args.seed, size_rand)   # same seed/protocol as b0_eval
+    env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb=args.perturb,
+                      video=args.video, residual=args.checkpoint is not None, obs_noise=not args.no_obs_noise,
+                      fixed_pert=pert, early_term=False)
+    policy = None
+    if args.checkpoint:
+        from rsl_rl.runners import OnPolicyRunner
+        cfg = json.loads((Path(args.checkpoint).parent / 'train_cfg.json').read_text())
+        runner = OnPolicyRunner(env, cfg, log_dir=None, device=device)
+        runner.load(args.checkpoint)
+        policy = runner.get_inference_policy(device=device)
+    writer = None
+    if args.video:
+        import imageio.v2 as imageio
+        env.sim.render()
+        env.scene['tiled_camera'].update(env.dt)
+        writer = imageio.get_writer(args.output / 'grid16.mp4', fps=20, codec='libx264', macro_block_size=1)
+    obs = env.get_observations()
+    n = env.num_envs
+    act_abs = torch.zeros(n, env.num_actions, device=device)
+    act_sq = torch.zeros(n, env.num_actions, device=device)
+    tot = torch.zeros(n, device=device)
+    t0 = time.time()
+    for i in range(env.max_episode_length):
+        with torch.inference_mode():
+            a = policy(obs) if policy is not None else torch.zeros(n, env.num_actions, device=device)
+        obs, rew, done, extras = env.step(a)
+        tot += rew
+        at = torch.tanh(a.clamp(-5, 5))
+        act_abs += at.abs()
+        act_sq += at * at
+        if writer is not None:
+            env.sim.render()
+            cam = env.scene['tiled_camera']
+            cam.update(env.dt)
+            rgb = cam.data.output['rgb'][:16, ..., :3].cpu().numpy()
+            m = int(math.ceil(math.sqrt(len(rgb))))
+            grid = np.zeros((m * 240, m * 320, 3), np.uint8)
+            for j, im in enumerate(rgb):
+                grid[(j // m) * 240:(j // m + 1) * 240, (j % m) * 320:(j % m + 1) * 320] = im
+            writer.append_data(grid)
+        if i == env.max_episode_length - 1:
+            checks = env.last_checks
+            metrics = env.last_metrics
+        if (i + 1) % 100 == 0:
+            print(f'step {i + 1}/{env.max_episode_length} {time.time() - t0:.0f}s', flush=True)
+    if writer is not None:
+        writer.close()
+    success = torch.stack(list(checks.values())).all(0)
+    per_env = []
+    steps = env.max_episode_length
+    for e in range(n):
+        row = {k: float(v[e]) for k, v in pert.items()}
+        row.update({f'check_{k}': bool(v[e]) for k, v in checks.items()})
+        row.update(success=bool(success[e]), **{k: float(v[e]) for k, v in metrics.items()},
+                   return_=float(tot[e]),
+                   residual_mean_abs=(act_abs[e] / steps).cpu().tolist(), residual_rms=(act_sq[e] / steps).sqrt().cpu().tolist())
+        per_env.append(row)
+    summary = dict(case=args.case, perturb=args.perturb, seed=args.seed, num_envs=n, ranges=RANGES,
+                   sweep_levels=SWEEPS.get(args.perturb), success_rate=float(success.float().mean()),
+                   check_rates={k: float(v.float().mean()) for k, v in checks.items()},
+                                      goal='absolute nominal place location (fixed world target)',
+                   control=('residual policy ' + args.checkpoint) if args.checkpoint else 'zero residual (B0 path)',
+                   residual_bounds=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M), decimation=DECIMATION,
+                   obs_noise=not args.no_obs_noise, wall_time_s=time.time() - t0, nominal_source=meta.get('nominal_source'),
+                   residual_mean_abs=(act_abs.mean(0) / steps).cpu().tolist())
+    (args.output / 'summary.json').write_text(json.dumps(summary, indent=2))
+    (args.output / 'per_env.json').write_text(json.dumps(per_env, indent=1))
+    print(json.dumps({k: summary[k] for k in ('success_rate', 'check_rates', 'residual_mean_abs', 'wall_time_s')}, indent=1))
+
+
+if __name__ == '__main__':
+    import os
+    code = 0
+    try:
+        main()
+    except BaseException:
+        import traceback
+        traceback.print_exc()
+        code = 1
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)

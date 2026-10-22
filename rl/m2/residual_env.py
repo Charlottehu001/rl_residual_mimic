@@ -1,0 +1,467 @@
+"""M2: residual-policy environment on top of the frozen GT nominal (rl/m1/gt_nominal.py).
+
+Each env replays the nominal TCP + gripper-width sequence (identical to rl/m1/b0_eval.py) and adds a
+bounded residual chosen by the policy at 20 Hz:
+    TCP position   += 2 cm  * tanh(a[0:3])          (base frame)
+    TCP rotation    = R(10 deg * tanh(a[3:6])) * nominal
+    gripper width  += 10 mm * tanh(a[6])
+Physics, gripper drive, solver, CAD-neighbour filtering and all success checks are copied from b0_eval.
+Simulator object state is used for the critic, the reward and scoring; the actor only sees a *noisy*
+object-pose estimate (stand-in for a real pose tracker), proprioception, the nominal and the phase.
+
+The env implements rsl_rl's VecEnv interface.  Must be imported after the Isaac app is launched.
+"""
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import torch
+import trimesh
+from pxr import Usd, UsdGeom, UsdPhysics
+from tensordict import TensorDict
+
+import isaaclab.sim as sim_utils
+from isaaclab.assets import RigidObjectCfg
+from isaaclab.controllers import DifferentialIKController, DifferentialIKControllerCfg
+from isaaclab.managers import SceneEntityCfg
+from isaaclab.scene import InteractiveScene
+from isaaclab.sensors import ContactSensorCfg, TiledCameraCfg
+from isaaclab.utils.math import (combine_frame_transforms, quat_apply, quat_apply_inverse, quat_from_angle_axis,
+                                 quat_from_euler_xyz, quat_inv, quat_mul, subtract_frame_transforms,
+                                 quat_error_magnitude)
+from rsl_rl.env import VecEnv
+
+from franka_robotiq_env import isaac_ros2_control as control
+from rl.m1.b0_eval_lib import (GRIPPER_EXTRA_LINKS, GRIPPER_IDX, LEFT_IDX, RANGES, RIGHT_IDX, ROBOTIQ, TCP_OFFSET_Z,
+                               sample_perturbations)
+
+GRIPPER_CLOSED_JOINT_RAD = control.GRIPPER_CLOSED_JOINT_RAD
+GRIPPER_MAX_WIDTH_M = control.GRIPPER_MAX_WIDTH_M
+
+RES_POS_M = 0.02
+RES_ROT_RAD = math.radians(10.0)
+RES_WIDTH_M = 0.010
+DECIMATION = 20            # 400 Hz physics -> 20 Hz policy
+OBS_NOISE = dict(pos_bias_m=0.005, yaw_bias_rad=math.radians(3.0), pos_jitter_m=0.001, yaw_jitter_rad=math.radians(0.5))
+PRE_GRASP = ('settle', 'approach_above', 'descend', 'close')
+CARRY = ('lift', 'hold', 'transport', 'lower_place')
+POST = ('release', 'after_release', 'withdraw', 'observe_clear')
+NUM_ACTIONS = 7
+SUCCESS_BONUS = 20.0
+
+
+class ResidualEnv(VecEnv):
+    def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
+                 obs_noise=True, fixed_pert=None, early_term=True):
+        self.case_dir = Path(case_dir)
+        self.meta = meta = json.loads((self.case_dir / 'meta.json').read_text())
+        nom = np.load(self.case_dir / 'nominal.npz')
+        self.num_envs = n = num_envs
+        self.num_actions = NUM_ACTIONS
+        self.device = device
+        self.seed = seed
+        self.perturb_mode = perturb
+        self.residual = residual
+        self.use_obs_noise = obs_noise
+        self.video = video
+        self.cfg = dict(case=meta['case_id'], residual=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M),
+                        decimation=DECIMATION, obs_noise=OBS_NOISE if obs_noise else None)
+        dt = self.dt = meta['physics_dt']
+        self.gen = np.random.default_rng(seed)
+        self.fixed_pert = fixed_pert
+        self.early_term = early_term   # eval: run every env to the end, score like b0_eval
+
+        # ---- scene (identical to b0_eval) ----
+        cfg = control.FrankaRobotiqSceneCfg(num_envs=n, env_spacing=2.0, replicate_physics=False)
+        cfg.robot.actuators['gripper_drive'].stiffness = meta['gripper']['stiffness']
+        cfg.robot.actuators['gripper_drive'].damping = meta['gripper']['damping']
+        cfg.robot.actuators['gripper_drive'].effort_limit_sim = meta['gripper']['effort_limit']
+        cfg.robot.spawn.articulation_props.solver_position_iteration_count = meta['solver_iterations']
+        cfg.robot.spawn.articulation_props.solver_velocity_iteration_count = 4
+        cfg.ground.init_state.pos = (0, 0, -.12)
+        init = meta['object']['initial_pose_world']
+        cfg.cube = RigidObjectCfg(
+            prim_path='{ENV_REGEX_NS}/Object',
+            spawn=sim_utils.UsdFileCfg(
+                usd_path=str((self.case_dir / meta['object']['usda']).resolve()), activate_contact_sensors=True,
+                rigid_props=sim_utils.RigidBodyPropertiesCfg(disable_gravity=False, max_depenetration_velocity=1.,
+                                                             solver_position_iteration_count=meta['solver_iterations'],
+                                                             solver_velocity_iteration_count=4)),
+            init_state=RigidObjectCfg.InitialStateCfg(pos=tuple(init[:3]), rot=tuple(init[3:])))
+        prefix = '{ENV_REGEX_NS}/' + ROBOTIQ
+        cfg.finger_contact = ContactSensorCfg(
+            prim_path='{ENV_REGEX_NS}/Object', update_period=0., history_length=1,
+            filter_prim_paths_expr=[prefix + 'left_inner_finger', prefix + 'right_inner_finger', '{ENV_REGEX_NS}/Table']
+            + [prefix + b for b in GRIPPER_EXTRA_LINKS])
+        if video:
+            cfg.tiled_camera = TiledCameraCfg(
+                prim_path='{ENV_REGEX_NS}/RecCam', update_period=0., height=240, width=320, data_types=['rgb'],
+                spawn=sim_utils.PinholeCameraCfg(focal_length=24.0, horizontal_aperture=20.955, clipping_range=(0.05, 20.)))
+        self.sim = sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=dt, device=device))
+        self.scene = scene = InteractiveScene(cfg)
+        # Size scale is a USD attribute and cannot change after physics starts: sampled once per env.
+        self.size_rand = bool(meta['object'].get('size_randomization'))
+        pert0 = self._sample_pert(n)
+        self.size_scale = torch.tensor(pert0['size_scale'], device=device, dtype=torch.float32)
+        for e in range(n):
+            prim = sim.stage.GetPrimAtPath(f'/World/envs/env_{e}/Object')
+            xf = UsdGeom.Xformable(prim)
+            op = next((o for o in xf.GetOrderedXformOps() if o.GetOpType() == UsdGeom.XformOp.TypeScale), None) or xf.AddScaleOp()
+            op.Set(tuple([float(pert0['size_scale'][e])] * 3))
+        for e in range(n):
+            base = f'/World/envs/env_{e}/{ROBOTIQ}'
+            for a, b in meta['robot_filtered_pairs']:
+                pa, pb = sim.stage.GetPrimAtPath(base + a), sim.stage.GetPrimAtPath(base + b)
+                if not pa or not pb:
+                    raise ValueError('Missing known robot link')
+                UsdPhysics.FilteredPairsAPI.Apply(pa).CreateFilteredPairsRel().AddTarget(pb.GetPath())
+        sim.reset()
+        self.robot, self.obj, self.contact = scene['robot'], scene['cube'], scene['finger_contact']
+        self.origins = scene.env_origins
+        if not torch.allclose(self.robot.data.root_pos_w - self.origins, torch.zeros(1, device=device), atol=1e-4):
+            raise ValueError('robot base is expected at the env origin')
+        arm = SceneEntityCfg('robot', joint_names=['panda_joint.*'], body_names=['panda_hand'])
+        arm.resolve(scene)
+        self.arm_ids = arm.joint_ids
+        self.hand_id = arm.body_ids[0]
+        self.jac_id = self.hand_id - 1 if self.robot.is_fixed_base else self.hand_id
+        self.grip_id = self.robot.find_joints('finger_joint')[0]
+        self.ik = DifferentialIKController(DifferentialIKControllerCfg(
+            command_type='pose', use_relative_mode=False, ik_method='dls', ik_params={'lambda_val': 0.001}),
+            num_envs=n, device=device)
+        self.tcp_off = torch.tensor([[0., 0., TCP_OFFSET_Z]], device=device).repeat(n, 1)
+        self.ident = torch.tensor([[1., 0., 0., 0.]], device=device).repeat(n, 1)
+        self.all_ids = torch.arange(n, device='cpu')
+        self.base_mass = self.obj.data.default_mass.clone()
+        self.base_mat = self.obj.root_physx_view.get_material_properties().clone()
+        st = Usd.Stage.Open(str(self.case_dir / meta['object']['usda']))
+        pts = np.array(UsdGeom.Mesh(st.GetPrimAtPath('/Object/Mesh')).GetPointsAttr().Get())
+        self.hull = torch.tensor(trimesh.PointCloud(pts).convex_hull.vertices, device=device, dtype=torch.float32)
+        if video:
+            cam = scene['tiled_camera']
+            eye = torch.tensor([1.30, .75, .65], device=device).repeat(n, 1) + self.origins
+            look = torch.tensor([.53, .08, .10], device=device).repeat(n, 1) + self.origins
+            cam.set_world_poses_from_view(eye, look)
+
+        # ---- nominal ----
+        self.cmd = torch.tensor(nom['tcp_command_base'], device=device)           # (T, 7)
+        self.width = torch.tensor(nom['gripper_width_m'], device=device)          # (T,)
+        self.phase = torch.tensor(nom['phase_id'].astype(np.int64), device=device)
+        self.names = meta['phases']
+        self.T = len(self.phase)
+        self.max_episode_length = int(math.ceil(self.T / DECIMATION))
+        self.episode_length_buf = torch.zeros(n, dtype=torch.long, device=device)
+        self.k = torch.zeros(n, dtype=torch.long, device=device)   # physics-step index into the nominal
+        self.init_pose = torch.tensor(init, device=device, dtype=torch.float32)
+        self.goal_xy = torch.tensor(np.array(init[:2]) + np.array(meta['place_displacement_world_m'][:2]),
+                                    device=device, dtype=torch.float32)
+        self.acc = meta['acceptance']
+        self.carry_phases = set(meta.get('carry_phases', ['hold']))
+        ph = {k: i for i, k in enumerate(self.names)}
+        self.ph = ph
+        k_close_end = int((self.phase == ph['close']).nonzero().max())
+        k_rel = int((self.phase == ph['release']).nonzero().min())
+        # Reference object pose while carried: nominal TCP(k) o (nominal TCP at grasp)^-1 o nominal object start.
+        ci, cq = self.cmd[k_close_end, :3], self.cmd[k_close_end, 3:]
+        rel_p, rel_q = subtract_frame_transforms(ci[None], cq[None], self.init_pose[None, :3], self.init_pose[None, 3:])
+        rp, rq = combine_frame_transforms(self.cmd[:, :3], self.cmd[:, 3:], rel_p.expand(self.T, -1), rel_q.expand(self.T, -1))
+        ref = torch.cat([rp, rq], 1)
+        ref[:k_close_end] = self.init_pose
+        ref[k_rel:] = ref[k_rel - 1]
+        self.ref_obj = ref                                                     # (T, 7) base frame
+        # Nominal TCP relative to the nominal object start pose (re-expressed on the actual object for the reach reward).
+        gp, gq = subtract_frame_transforms(self.init_pose[None, :3].expand(self.T, -1), self.init_pose[None, 3:].expand(self.T, -1),
+                                           self.cmd[:, :3], self.cmd[:, 3:])
+        self.tcp_in_obj = torch.cat([gp, gq], 1)
+        self.is_pre = torch.tensor([self.names[i] in PRE_GRASP for i in range(len(self.names))], device=device)
+        self.is_carry = torch.tensor([self.names[i] in CARRY for i in range(len(self.names))], device=device)
+        self.is_hold = torch.tensor([self.names[i] in self.carry_phases for i in range(len(self.names))], device=device)
+        self.is_post = torch.tensor([self.names[i] in POST for i in range(len(self.names))], device=device)
+        self.is_wd = torch.tensor([self.names[i] in ('withdraw', 'observe_clear') for i in range(len(self.names))], device=device)
+
+        # ---- per-env state ----
+        self.pert = {k: torch.zeros(n, device=device) for k in ('dx', 'dy', 'yaw_deg', 'mass_scale', 'friction_scale')}
+        self.obs_bias = torch.zeros(n, 4, device=device)
+        self.prev_action = torch.zeros(n, NUM_ACTIONS, device=device)
+        self.hold_bottom_min = torch.full((n,), 1e9, device=device)
+        self.hold_rel0 = torch.zeros(n, 3, device=device)
+        self.hold_started = torch.zeros(n, dtype=torch.bool, device=device)
+        self.hold_drift = torch.zeros(n, device=device)
+        self.hold_two_finger = torch.zeros(n, device=device)
+        self.hold_steps = torch.zeros(n, device=device)
+        self.wd_force_max = torch.zeros(n, device=device)
+        self.snap = {ph_: dict(pos=torch.zeros(n, 3, device=device), quat=torch.zeros(n, 4, device=device),
+                               bottom=torch.zeros(n, device=device), motor=torch.zeros(n, device=device))
+                     for ph_ in ('hold', 'after_release', 'observe_clear')}
+        self.last_checks = {}
+        self.episode_stats = dict(success=[], first_fail={})
+        self.sticky = {'/success/episode_rate': 0.0, '/success/finished_rate': 0.0, '/success/early_fell_count': 0.0}
+        self.reset()
+
+    # ------------------------------------------------------------------ helpers
+    def _sample_pert(self, n):
+        if self.fixed_pert is not None:
+            return {k: np.asarray(v, dtype=np.float64)[:n] for k, v in self.fixed_pert.items()}
+        seed = int(self.gen.integers(1 << 31))
+        return sample_perturbations(n, self.perturb_mode, seed, self.size_rand)
+
+    def _obj_state(self):
+        p = self.obj.data.root_pose_w
+        lp = p[:, :3] - self.origins
+        n = self.num_envs
+        v = quat_apply(p[:, None, 3:].expand(-1, self.hull.shape[0], -1).reshape(-1, 4),
+                       (self.hull[None] * self.size_scale[:, None, None]).reshape(-1, 3)).reshape(n, -1, 3)
+        bottom = (v[..., 2] + p[:, None, 2]).min(1).values
+        return lp, p[:, 3:], bottom
+
+    def _tcp_actual(self):
+        hp_w = self.robot.data.body_pose_w[:, self.hand_id]
+        hpos_b, hquat_b = subtract_frame_transforms(self.robot.data.root_pose_w[:, :3], self.robot.data.root_pose_w[:, 3:7],
+                                                    hp_w[:, :3], hp_w[:, 3:7])
+        tp, tq = combine_frame_transforms(hpos_b, hquat_b, self.tcp_off, self.ident)
+        return hpos_b, hquat_b, tp, tq
+
+    # ------------------------------------------------------------------ reset
+    def reset_idx(self, ids):
+        if len(ids) == 0:
+            return
+        n = len(ids)
+        dev = self.device
+        p = self._sample_pert(n)
+        ids_cpu = ids.cpu()
+        for key in self.pert:
+            self.pert[key][ids] = torch.tensor(p[key], device=dev, dtype=torch.float32)
+        jp = self.robot.data.default_joint_pos[ids].clone()
+        self.robot.write_joint_state_to_sim(jp, torch.zeros_like(jp), env_ids=ids)
+        self.robot.set_joint_position_target(jp, env_ids=ids)
+        pos = self.init_pose[:3].repeat(n, 1) + self.origins[ids]
+        pos[:, 0] += self.pert['dx'][ids]
+        pos[:, 1] += self.pert['dy'][ids]
+        yaw = torch.deg2rad(self.pert['yaw_deg'][ids])
+        q_yaw = quat_from_euler_xyz(torch.zeros_like(yaw), torch.zeros_like(yaw), yaw)
+        quat = quat_mul(q_yaw, self.init_pose[3:].repeat(n, 1))
+        self.obj.write_root_pose_to_sim(torch.cat([pos, quat], 1), env_ids=ids)
+        self.obj.write_root_velocity_to_sim(torch.zeros(n, 6, device=dev), env_ids=ids)
+        masses = self.obj.root_physx_view.get_masses()
+        masses[ids_cpu] = self.base_mass[ids_cpu] * self.pert['mass_scale'][ids].cpu()[:, None].to(masses.dtype)
+        self.obj.root_physx_view.set_masses(masses, self.all_ids)
+        mats = self.obj.root_physx_view.get_material_properties()
+        fs = self.pert['friction_scale'][ids].cpu()[:, None].to(mats.dtype)
+        mats[ids_cpu, ..., 0] = self.base_mat[ids_cpu, ..., 0] * fs
+        mats[ids_cpu, ..., 1] = self.base_mat[ids_cpu, ..., 1] * fs
+        self.obj.root_physx_view.set_material_properties(mats, self.all_ids)
+        self.k[ids] = 0
+        self.episode_length_buf[ids] = 0
+        self.prev_action[ids] = 0
+        self.obs_bias[ids, :3] = torch.randn(n, 3, device=dev) * OBS_NOISE['pos_bias_m']
+        self.obs_bias[ids, 3] = torch.randn(n, device=dev) * OBS_NOISE['yaw_bias_rad']
+        self.hold_bottom_min[ids] = 1e9
+        self.hold_started[ids] = False
+        self.hold_drift[ids] = 0
+        self.hold_two_finger[ids] = 0
+        self.hold_steps[ids] = 0
+        self.wd_force_max[ids] = 0
+        self.ik.reset(ids)
+
+    def reset(self):
+        self.reset_idx(torch.arange(self.num_envs, device=self.device))
+        self.scene.write_data_to_sim()
+        self.sim.step(render=False)
+        self.scene.update(self.dt)
+        return self.get_observations(), {}
+
+    # ------------------------------------------------------------------ observations
+    def get_observations(self):
+        n, dev = self.num_envs, self.device
+        kk = torch.clamp(self.k, max=self.T - 1)
+        k_ahead = torch.clamp(self.k + DECIMATION * 10, max=self.T - 1)
+        lp, lq, bottom = self._obj_state()
+        hpos_b, hquat_b, tp, tq = self._tcp_actual()
+        # noisy object pose estimate (actor): per-episode bias + per-step jitter in position and yaw
+        if self.use_obs_noise:
+            est_p = lp + self.obs_bias[:, :3] + torch.randn(n, 3, device=dev) * OBS_NOISE['pos_jitter_m']
+            yaw = self.obs_bias[:, 3] + torch.randn(n, device=dev) * OBS_NOISE['yaw_jitter_rad']
+            est_q = quat_mul(quat_from_euler_xyz(torch.zeros_like(yaw), torch.zeros_like(yaw), yaw), lq)
+        else:
+            est_p, est_q = lp, lq
+        q = self.robot.data.joint_pos[:, self.arm_ids]
+        qd = self.robot.data.joint_vel[:, self.arm_ids]
+        grip = self.robot.data.joint_pos[:, self.grip_id]
+        phase_1h = torch.nn.functional.one_hot(self.phase[kk], len(self.names)).float()
+        tfrac = (self.k.float() / self.T)[:, None]
+        nom_now = self.cmd[kk]
+        nom_ahead = self.cmd[k_ahead]
+        obj_in_tcp_p, obj_in_tcp_q = subtract_frame_transforms(tp, tq, est_p, est_q)
+        policy = torch.cat([q, qd * 0.1, tp, tq, grip, nom_now, nom_ahead - nom_now, self.width[kk][:, None],
+                            est_p, est_q, obj_in_tcp_p, obj_in_tcp_q, phase_1h, tfrac, self.prev_action], 1)
+        f = self.contact.data.force_matrix_w[:, 0]
+        fn = torch.linalg.vector_norm(f, dim=-1)
+        ov = self.obj.data.root_vel_w
+        priv = torch.cat([lp, lq, ov * 0.1, bottom[:, None], fn[:, GRIPPER_IDX].clamp(max=20.) * 0.1,
+                          self.pert['mass_scale'][:, None], self.pert['friction_scale'][:, None], self.size_scale[:, None],
+                          self.obs_bias], 1)
+        critic = torch.cat([policy, priv], 1)
+        return TensorDict({'policy': policy, 'critic': critic}, batch_size=[n])
+
+    # ------------------------------------------------------------------ step
+    def step(self, actions):
+        n, dev = self.num_envs, self.device
+        a = torch.tanh(actions.clamp(-5, 5)) if self.residual else torch.zeros(n, NUM_ACTIONS, device=dev)
+        d_pos = a[:, :3] * RES_POS_M
+        rv = a[:, 3:6] * RES_ROT_RAD
+        ang = torch.linalg.vector_norm(rv, dim=1)
+        axis = rv / ang.clamp(min=1e-8)[:, None]
+        d_q = quat_from_angle_axis(ang, axis)
+        d_w = a[:, 6] * RES_WIDTH_M
+        rew = torch.zeros(n, device=dev)
+        terms = {}
+        for i in range(DECIMATION):
+            kk = torch.clamp(self.k, max=self.T - 1)
+            nom = self.cmd[kk]
+            tcp_cmd = torch.cat([nom[:, :3] + d_pos, quat_mul(d_q, nom[:, 3:])], 1)
+            hand_cmd = torch.cat(combine_frame_transforms(tcp_cmd[:, :3], tcp_cmd[:, 3:], -self.tcp_off, self.ident), 1)
+            hpos_b, hquat_b, _, _ = self._tcp_actual()
+            self.ik.set_command(hand_cmd)
+            jac = self.robot.root_physx_view.get_jacobians()[:, self.jac_id, :, self.arm_ids]
+            q = self.robot.data.joint_pos[:, self.arm_ids]
+            target = self.ik.compute(hpos_b, hquat_b, jac, q)
+            lim = self.robot.data.soft_joint_pos_limits[:, self.arm_ids]
+            self.robot.set_joint_position_target(torch.clamp(target, lim[..., 0], lim[..., 1]), joint_ids=self.arm_ids)
+            w = torch.clamp(self.width[kk] + d_w, 0, GRIPPER_MAX_WIDTH_M)
+            closed = 1.0 - w / GRIPPER_MAX_WIDTH_M
+            self.robot.set_joint_position_target((closed * GRIPPER_CLOSED_JOINT_RAD)[:, None], joint_ids=self.grip_id)
+            self.scene.write_data_to_sim()
+            self.sim.step(render=False)
+            self.scene.update(self.dt)
+            self._score_substep(kk)
+            self.k += 1
+        self.episode_length_buf += 1
+        self.prev_action = a
+        # ---- reward (policy rate) ----
+        kk = torch.clamp(self.k - 1, max=self.T - 1)
+        ph = self.phase[kk]
+        lp, lq, bottom = self._obj_state()
+        _, _, tp, tq = self._tcp_actual()
+        f = self.contact.data.force_matrix_w[:, 0]
+        fn = torch.linalg.vector_norm(f, dim=-1)
+        two = (fn[:, LEFT_IDX].sum(1) > 0.05) & (fn[:, RIGHT_IDX].sum(1) > 0.05)
+        # reach: nominal TCP re-expressed on the actual object
+        gp, gq = self.tcp_in_obj[kk, :3], self.tcp_in_obj[kk, 3:]
+        des_p, des_q = combine_frame_transforms(lp, lq, gp, gq)
+        reach_err = torch.linalg.vector_norm(tp - des_p, dim=1)
+        pre = self.is_pre[ph]
+        terms['reach'] = pre.float() * torch.exp(-reach_err / 0.02)
+        # track: object vs reference trajectory
+        ref = self.ref_obj[kk]
+        track_err = torch.linalg.vector_norm(lp - ref[:, :3], dim=1)
+        rot_err = quat_error_magnitude(lq, ref[:, 3:])
+        carry = self.is_carry[ph]
+        terms['track'] = carry.float() * (torch.exp(-track_err / 0.03) + 0.5 * torch.exp(-rot_err / 0.3))
+        terms['contact'] = 0.5 * (carry & two).float()
+        terms['lift'] = 0.5 * (self.is_hold[ph] & (bottom > self.acc['hold_min_object_bottom_m'])).float()
+        post = self.is_post[ph]
+        place_err = torch.linalg.vector_norm(lp[:, :2] - self.goal_xy[None], dim=1)
+        terms['place'] = post.float() * torch.exp(-place_err / 0.03)
+        terms['wd_contact'] = -0.5 * (self.is_wd[ph] & (fn[:, GRIPPER_IDX].max(1).values > 0.05)).float()
+        terms['action'] = -0.05 * (a * a).sum(1)
+        fell = (lp[:, 2] < -0.05) | (carry & (track_err > 0.25))
+        terms['fell'] = -2.0 * fell.float()
+        for v in terms.values():
+            rew += v
+        timeout = self.k >= self.T
+        done = timeout | (fell & self.early_term)
+        # rsl_rl logs only keys present in the first per-step dict of an iteration: emit every key every step,
+        # success rates are sticky (last completed batch).
+        log = {f'/rew/{k_}': float(v.mean()) for k_, v in terms.items()}
+        log['/residual/pos_mean_abs'] = float(a[:, :3].abs().mean())
+        log['/residual/rot_mean_abs'] = float(a[:, 3:6].abs().mean())
+        log['/residual/width_mean_abs'] = float(a[:, 6].abs().mean())
+        extras = dict(time_outs=timeout, log=log)
+        if timeout.any():
+            ids = timeout.nonzero(as_tuple=False).flatten()
+            checks = self._final_checks(ids)
+            succ = torch.stack(list(checks.values())).all(0)
+            rew[ids] += SUCCESS_BONUS * succ.float()
+            self.last_checks = {k_: v for k_, v in checks.items()}
+            self.episode_stats['success'] += succ.cpu().tolist()
+            for e in range(len(ids)):
+                if not succ[e]:
+                    first = next(k_ for k_, v in checks.items() if not v[e])
+                    self.episode_stats['first_fail'][first] = self.episode_stats['first_fail'].get(first, 0) + 1
+            self.sticky['/success/finished_rate'] = float(succ.float().mean())
+            for k_, v in checks.items():
+                self.sticky[f'/check/{k_}'] = float(v.float().mean())
+        early = fell & ~timeout & self.early_term
+        if early.any():
+            ne = int(early.sum())
+            self.episode_stats['success'] += [False] * ne
+            self.episode_stats['first_fail']['fell_early'] = self.episode_stats['first_fail'].get('fell_early', 0) + ne
+        if done.any():
+            # overall success over the last window of finished episodes (early terminations count as failures)
+            win = self.episode_stats['success'][-512:]
+            self.sticky['/success/episode_rate'] = float(np.mean(win)) if win else 0.0
+            self.sticky['/success/early_fell_count'] = float(self.episode_stats['first_fail'].get('fell_early', 0))
+            ids = done.nonzero(as_tuple=False).flatten()
+            self.reset_idx(ids)
+            self.scene.write_data_to_sim()
+        log.update(self.sticky)
+        return self.get_observations(), rew, done, extras
+
+    def _score_substep(self, kk):
+        ph = self.phase[kk]
+        lp, lq, bottom = self._obj_state()
+        f = self.contact.data.force_matrix_w[:, 0]
+        fn = torch.linalg.vector_norm(f, dim=-1)
+        left_f, right_f = fn[:, LEFT_IDX].sum(1), fn[:, RIGHT_IDX].sum(1)
+        hold = self.is_hold[ph]
+        hp = self.robot.data.body_pose_w[:, self.hand_id]
+        rel = quat_apply_inverse(hp[:, 3:], self.obj.data.root_pose_w[:, :3] - hp[:, :3])
+        start = hold & ~self.hold_started
+        self.hold_rel0[start] = rel[start]
+        self.hold_started |= hold
+        self.hold_drift = torch.where(hold, torch.maximum(self.hold_drift, torch.linalg.vector_norm(rel - self.hold_rel0, dim=1)), self.hold_drift)
+        self.hold_bottom_min = torch.where(hold, torch.minimum(self.hold_bottom_min, bottom), self.hold_bottom_min)
+        self.hold_two_finger += (hold & (left_f > 0.05) & (right_f > 0.05)).float()
+        self.hold_steps += hold.float()
+        wd = self.is_wd[ph]
+        self.wd_force_max = torch.where(wd, torch.maximum(self.wd_force_max, fn[:, GRIPPER_IDX].max(1).values), self.wd_force_max)
+        # phase-end snapshots
+        nxt = torch.clamp(kk + 1, max=self.T - 1)
+        last = (kk == self.T - 1) | (self.phase[nxt] != ph)
+        motor = self.robot.data.joint_pos[:, self.grip_id[0]]
+        for name, s in self.snap.items():
+            m = last & (ph == self.ph[name])
+            if m.any():
+                s['pos'][m] = lp[m]
+                s['quat'][m] = lq[m]
+                s['bottom'][m] = bottom[m]
+                s['motor'][m] = motor[m]
+
+    def _final_checks(self, ids):
+        acc, dev = self.acc, self.device
+        held, rel_, wd = (self.snap[k] for k in ('hold', 'after_release', 'observe_clear'))
+        release_drop = held['bottom'][ids] - rel_['bottom'][ids]
+        place_err = torch.linalg.vector_norm(rel_['pos'][ids, :2] - self.goal_xy[None], dim=1)
+        wd_motion = torch.linalg.vector_norm(wd['pos'][ids] - rel_['pos'][ids], dim=1)
+        z = torch.tensor([[0., 0., 1.]], device=dev).repeat(len(ids), 1)
+        ax_rel, ax_wd = quat_apply(rel_['quat'][ids], z), quat_apply(wd['quat'][ids], z)
+        wd_axis_deg = torch.rad2deg(torch.arccos(torch.clamp((ax_rel * ax_wd).sum(1), -1, 1)))
+        checks = dict(
+            lift=self.hold_bottom_min[ids] > acc['hold_min_object_bottom_m'],
+            hold=self.hold_drift[ids] < acc['hold_max_relative_drift_m'],
+            release_drop=release_drop > acc['release_min_drop_m'],
+            released_near_table=rel_['bottom'][ids].abs() < acc['after_release_max_bottom_m'],
+            gripper_reopened=rel_['motor'][ids] < 0.1,
+            placed_within_30mm=place_err < 0.03,
+            withdraw_object_still=wd_motion < 0.005,
+            withdraw_axis_still=wd_axis_deg < 5.0,
+            withdraw_no_finger_contact=self.wd_force_max[ids] < 0.05,
+        )
+        if self.meta.get('two_finger_check'):
+            checks['carry_two_finger_95'] = self.hold_two_finger[ids] / self.hold_steps[ids].clamp(min=1) >= 0.95
+        self.last_metrics = dict(place_xy_error_m=place_err, hold_min_bottom_m=self.hold_bottom_min[ids],
+                                 hold_drift_m=self.hold_drift[ids], release_drop_m=release_drop, withdraw_motion_m=wd_motion,
+                                 withdraw_finger_force_max_N=self.wd_force_max[ids],
+                                 hold_two_finger_frac=self.hold_two_finger[ids] / self.hold_steps[ids].clamp(min=1))
+        return checks
