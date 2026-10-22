@@ -21,6 +21,15 @@ parser.add_argument('--run_name', default=None)
 parser.add_argument('--resume', default=None)
 parser.add_argument('--profile', action='store_true', help='time zero-residual stepping, no training')
 parser.add_argument('--profile_steps', type=int, default=40)
+parser.add_argument('--lr', type=float, default=3e-4)
+parser.add_argument('--gamma', type=float, default=0.99)
+parser.add_argument('--lam', type=float, default=0.95)
+parser.add_argument('--reward_scale', type=float, default=1.0)
+parser.add_argument('--schedule', default='adaptive', choices=['adaptive', 'fixed'])
+parser.add_argument('--noise_std', type=float, default=0.2)
+parser.add_argument('--save_interval', type=int, default=25)
+parser.add_argument('--dense_mode', default='abs', choices=['abs', 'delta'], help='rev.3: delta = potential-based shaping of dense terms')
+parser.add_argument('--reward_terms', default=None, help='comma list to keep (diagnostics), default all')
 parser.add_argument('--zero_episode', action='store_true', help='one full episode with zero residual: must reproduce B0')
 args, remaining = parser.parse_known_args()
 sys.argv = [sys.argv[0], *remaining]
@@ -34,20 +43,21 @@ import torch  # noqa: E402
 from rl.m2.residual_env import ResidualEnv  # noqa: E402
 
 TRAIN_CFG = dict(
-    num_steps_per_env=args.steps_per_env, save_interval=25, empirical_normalization=True, seed=args.seed,
+    num_steps_per_env=args.steps_per_env, save_interval=args.save_interval, empirical_normalization=True, seed=args.seed,
     obs_groups=dict(policy=['policy'], critic=['critic']),
-    policy=dict(class_name='ActorCritic', init_noise_std=0.2, actor_hidden_dims=[256, 256, 128],
+    policy=dict(class_name='ActorCritic', init_noise_std=args.noise_std, actor_hidden_dims=[256, 256, 128],
                 critic_hidden_dims=[256, 256, 128], activation='elu'),
     algorithm=dict(class_name='PPO', value_loss_coef=1.0, use_clipped_value_loss=True, clip_param=0.2, entropy_coef=0.003,
-                   num_learning_epochs=5, num_mini_batches=4, learning_rate=3e-4, schedule='adaptive', gamma=0.99,
-                   lam=0.95, desired_kl=0.01, max_grad_norm=1.0),
+                   num_learning_epochs=5, num_mini_batches=4, learning_rate=args.lr, schedule=args.schedule, gamma=args.gamma,
+                   lam=args.lam, desired_kl=0.01, max_grad_norm=1.0),
     logger='tensorboard', experiment_name='m2', run_name=args.run_name or args.case,
 )
 
 
 def main():
     torch.manual_seed(args.seed)
-    env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb='random')
+    env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb='random',
+                      reward_terms=args.reward_terms.split(',') if args.reward_terms else None, reward_scale=args.reward_scale, dense_mode=args.dense_mode)
     print(f'env ready: T={env.T} physics steps, {env.max_episode_length} policy steps, obs policy/critic='
           f'{env.get_observations()["policy"].shape[1]}/{env.get_observations()["critic"].shape[1]}', flush=True)
     if args.profile:

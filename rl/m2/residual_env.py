@@ -51,11 +51,12 @@ NUM_ACTIONS = 7
 SUCCESS_BONUS = 20.0
 REACH_SCALE_M = 0.05     # rev.2: 0.02 saturated at 3-5 cm offsets (no gradient)
 ACTION_SMOOTH = 0.5      # applied = 0.5*previous applied + 0.5*tanh(a): first-order low-pass on the residual
+DELTA_GAIN = 5.0         # rev.3 'delta' mode: dense terms become K*(phi_t - phi_{t-1}) (potential-based shaping)
 
 
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
-                 obs_noise=True, fixed_pert=None, early_term=True, retarget=None):
+                 obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs'):
         self.case_dir = Path(case_dir)
         self.meta = meta = json.loads((self.case_dir / 'meta.json').read_text())
         nom = np.load(self.case_dir / 'nominal.npz')
@@ -68,6 +69,7 @@ class ResidualEnv(VecEnv):
         self.use_obs_noise = obs_noise
         self.video = video
         self.cfg = dict(case=meta['case_id'], residual=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M, smooth=ACTION_SMOOTH),
+                        dense_mode=dense_mode, delta_gain=DELTA_GAIN,
                         decimation=DECIMATION, obs_noise=OBS_NOISE if obs_noise else None)
         dt = self.dt = meta['physics_dt']
         self.gen = np.random.default_rng(seed)
@@ -77,6 +79,9 @@ class ResidualEnv(VecEnv):
         # through 'close', ramps linearly to zero over 'lift', and is zero afterwards (grasp re-targeted, transport and
         # place kept nominal so the fixed world target is still aimed at). 'bounded' clips the shift to the residual box.
         self.retarget = retarget          # None | 'full' | 'bounded'
+        self.dense_mode = dense_mode      # 'abs' | 'delta' (rev.3 potential-based shaping)
+        self.reward_terms = reward_terms  # diagnostics only: keep a subset of reward terms
+        self.reward_scale = reward_scale
         self.retarget_shift = None
 
         # ---- scene (identical to b0_eval) ----
@@ -196,6 +201,9 @@ class ResidualEnv(VecEnv):
         self.pert = {k: torch.zeros(n, device=device) for k in ('dx', 'dy', 'yaw_deg', 'mass_scale', 'friction_scale')}
         self.obs_bias = torch.zeros(n, 4, device=device)
         self.prev_action = torch.zeros(n, NUM_ACTIONS, device=device)
+        self.prev_phi = torch.zeros(n, 3, device=device)     # previous potentials (reach, track, place) for delta mode
+        self.phi_valid = torch.zeros(n, dtype=torch.bool, device=device)
+        self.err_close_acc = []                              # reach error at the last 'close' step (metric)
         self.hold_bottom_min = torch.full((n,), 1e9, device=device)
         self.hold_rel0 = torch.zeros(n, 3, device=device)
         self.hold_started = torch.zeros(n, dtype=torch.bool, device=device)
@@ -266,6 +274,7 @@ class ResidualEnv(VecEnv):
         self.k[ids] = 0
         self.episode_length_buf[ids] = 0
         self.prev_action[ids] = 0
+        self.phi_valid[ids] = False
         self.obs_bias[ids, :3] = torch.randn(n, 3, device=dev) * OBS_NOISE['pos_bias_m']
         self.obs_bias[ids, 3] = torch.randn(n, device=dev) * OBS_NOISE['yaw_bias_rad']
         if self.retarget:
@@ -385,29 +394,54 @@ class ResidualEnv(VecEnv):
         des_p, des_q = combine_frame_transforms(lp, lq, gp, gq)
         reach_err = torch.linalg.vector_norm(tp - des_p, dim=1)
         pre = self.is_pre[ph]
-        terms['reach'] = pre.float() * torch.exp(-reach_err / REACH_SCALE_M)
+        phi_reach = torch.exp(-reach_err / REACH_SCALE_M)
+        terms['reach'] = pre.float() * phi_reach
         # track: object vs reference trajectory
         ref = self.ref_obj[kk]
         track_err = torch.linalg.vector_norm(lp - ref[:, :3], dim=1)
         rot_err = quat_error_magnitude(lq, ref[:, 3:])
         carry = self.is_carry[ph]
-        terms['track'] = carry.float() * (torch.exp(-track_err / 0.03) + 0.5 * torch.exp(-rot_err / 0.3))
+        phi_track = torch.exp(-track_err / 0.03) + 0.5 * torch.exp(-rot_err / 0.3)
+        terms['track'] = carry.float() * phi_track
         terms['contact'] = 0.5 * (carry & two).float()
         terms['lift'] = 0.5 * (self.is_hold[ph] & (bottom > self.acc['hold_min_object_bottom_m'])).float()
         post = self.is_post[ph]
         place_err = torch.linalg.vector_norm(lp[:, :2] - self.goal_xy[None], dim=1)
-        terms['place'] = post.float() * torch.exp(-place_err / 0.03)
+        phi_place = torch.exp(-place_err / 0.03)
+        terms['place'] = post.float() * phi_place
+        if self.dense_mode == 'delta':
+            # potential-based shaping: reward the change the step produced, masked by the current phase; the first step
+            # after a reset has no previous potential (delta 0).
+            phi = torch.stack([phi_reach, phi_track, phi_place], 1)
+            dphi = torch.where(self.phi_valid[:, None], phi - self.prev_phi, torch.zeros_like(phi))
+            terms['reach'] = pre.float() * DELTA_GAIN * dphi[:, 0]
+            terms['track'] = carry.float() * DELTA_GAIN * dphi[:, 1]
+            terms['place'] = post.float() * DELTA_GAIN * dphi[:, 2]
+            self.prev_phi = phi
+            self.phi_valid[:] = True
         terms['wd_contact'] = -0.5 * (self.is_wd[ph] & (fn[:, GRIPPER_IDX].max(1).values > 0.05)).float()
         terms['action'] = -0.05 * (a * a).sum(1)
         fell = (lp[:, 2] < -0.05) | (carry & (track_err > 0.25))
         terms['fell'] = -2.0 * fell.float()
-        for v in terms.values():
-            rew += v
+        for k_, v in terms.items():
+            if self.reward_terms is None or k_ in self.reward_terms:
+                rew += v * self.reward_scale
         timeout = self.k >= self.T
         done = timeout | (fell & self.early_term)
         # rsl_rl logs only keys present in the first per-step dict of an iteration: emit every key every step,
         # success rates are sticky (last completed batch).
         log = {f'/rew/{k_}': float(v.mean()) for k_, v in terms.items()}
+        # phase-conditioned errors (what the residual is supposed to shrink); nan-safe means
+        def _m(mask, x):
+            return float(x[mask].mean()) if mask.any() else float('nan')
+        log['/metric/reach_err_pre_mm'] = 1000 * _m(pre & (ph != self.ph['settle']), reach_err)
+        log['/metric/track_err_carry_mm'] = 1000 * _m(carry, track_err)
+        log['/metric/place_err_post_mm'] = 1000 * _m(post, place_err)
+        close_end = (ph == self.ph['close']) & (self.phase[torch.clamp(kk + DECIMATION, max=self.T - 1)] != self.ph['close'])
+        if close_end.any():
+            self.err_close_acc += reach_err[close_end].tolist()
+            self.err_close_acc = self.err_close_acc[-512:]
+            self.sticky['/metric/err_at_close_mm'] = 1000 * float(np.mean(self.err_close_acc))
         log['/residual/pos_mean_abs'] = float(a[:, :3].abs().mean())
         log['/residual/rot_mean_abs'] = float(a[:, 3:6].abs().mean())
         log['/residual/width_mean_abs'] = float(a[:, 6].abs().mean())
@@ -416,7 +450,7 @@ class ResidualEnv(VecEnv):
             ids = timeout.nonzero(as_tuple=False).flatten()
             checks = self._final_checks(ids)
             succ = torch.stack(list(checks.values())).all(0)
-            rew[ids] += SUCCESS_BONUS * succ.float()
+            rew[ids] += SUCCESS_BONUS * self.reward_scale * succ.float()
             self.last_checks = {k_: v for k_, v in checks.items()}
             self.episode_stats['success'] += succ.cpu().tolist()
             for e in range(len(ids)):
