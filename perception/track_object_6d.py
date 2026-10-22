@@ -33,6 +33,7 @@ Rule v2 (2026-10-20, written after seeing v1 dev results, before running v2; dis
   v2d  v2c + up to 3 consecutive frames may have neither flow/PnP nor a usable mask (single-frame
        SAM 2 drop-outs, a glitched frame); they get no pose (status "gap"), flow resumes from the
        last good frame. Written after seeing v2c lose the vegetable box at one empty-mask frame.
+Frozen 2026-10-23 (charter v2.0): v2d is the object-line tracking rule for M3/M4; not changed after this date.
 
 usage (repo root, tools/hand_mesh_env python, PYOPENGL_PLATFORM=egl):
     python -m perception.track_object_6d FRAMES_DIR START_FRAME MASK SAM3D_RUN_DIR HAND_RULER_JSON OUT_DIR [v2a|v2b|v2c|v2d MASKS_DIR]
