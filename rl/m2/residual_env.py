@@ -49,6 +49,7 @@ CARRY = ('lift', 'hold', 'transport', 'lower_place')
 POST = ('release', 'after_release', 'withdraw', 'observe_clear')
 NUM_ACTIONS = 7
 SUCCESS_BONUS = 20.0
+ACTION_SMOOTH = 0.5      # applied = 0.5*previous applied + 0.5*tanh(a): first-order low-pass on the residual
 
 
 class ResidualEnv(VecEnv):
@@ -65,7 +66,7 @@ class ResidualEnv(VecEnv):
         self.residual = residual
         self.use_obs_noise = obs_noise
         self.video = video
-        self.cfg = dict(case=meta['case_id'], residual=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M),
+        self.cfg = dict(case=meta['case_id'], residual=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M, smooth=ACTION_SMOOTH),
                         decimation=DECIMATION, obs_noise=OBS_NOISE if obs_noise else None)
         dt = self.dt = meta['physics_dt']
         self.gen = np.random.default_rng(seed)
@@ -307,7 +308,8 @@ class ResidualEnv(VecEnv):
     # ------------------------------------------------------------------ step
     def step(self, actions):
         n, dev = self.num_envs, self.device
-        a = torch.tanh(actions.clamp(-5, 5)) if self.residual else torch.zeros(n, NUM_ACTIONS, device=dev)
+        a_new = torch.tanh(actions.clamp(-5, 5)) if self.residual else torch.zeros(n, NUM_ACTIONS, device=dev)
+        a = ACTION_SMOOTH * self.prev_action + (1 - ACTION_SMOOTH) * a_new
         d_pos = a[:, :3] * RES_POS_M
         rv = a[:, 3:6] * RES_ROT_RAD
         ang = torch.linalg.vector_norm(rv, dim=1)

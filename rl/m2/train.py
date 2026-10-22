@@ -36,7 +36,7 @@ from rl.m2.residual_env import ResidualEnv  # noqa: E402
 TRAIN_CFG = dict(
     num_steps_per_env=args.steps_per_env, save_interval=25, empirical_normalization=True, seed=args.seed,
     obs_groups=dict(policy=['policy'], critic=['critic']),
-    policy=dict(class_name='ActorCritic', init_noise_std=0.6, actor_hidden_dims=[256, 256, 128],
+    policy=dict(class_name='ActorCritic', init_noise_std=0.2, actor_hidden_dims=[256, 256, 128],
                 critic_hidden_dims=[256, 256, 128], activation='elu'),
     algorithm=dict(class_name='PPO', value_loss_coef=1.0, use_clipped_value_loss=True, clip_param=0.2, entropy_coef=0.003,
                    num_learning_epochs=5, num_mini_batches=4, learning_rate=3e-4, schedule='adaptive', gamma=0.99,
