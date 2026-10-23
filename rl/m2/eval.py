@@ -23,7 +23,7 @@ parser.add_argument('--nominal_root', type=Path, default=Path('artifacts/m1_b0/n
 parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--video', action='store_true')
 parser.add_argument('--no_obs_noise', action='store_true')
-parser.add_argument('--retarget', default=None, choices=[None, 'full', 'bounded'], help='B1 baseline instead of a policy')
+parser.add_argument('--retarget', default=None, choices=[None, 'full', 'bounded', 'se2'], help='B1 baseline instead of a policy')
 args, remaining = parser.parse_known_args()
 if args.video and '--enable_cameras' not in remaining:
     remaining.append('--enable_cameras')

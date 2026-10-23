@@ -80,7 +80,7 @@ class ResidualEnv(VecEnv):
         # B1 baseline: shift the nominal TCP by the *estimated* initial object XY offset (no RL). The shift is full
         # through 'close', ramps linearly to zero over 'lift', and is zero afterwards (grasp re-targeted, transport and
         # place kept nominal so the fixed world target is still aimed at). 'bounded' clips the shift to the residual box.
-        self.retarget = retarget          # None | 'full' | 'bounded'
+        self.retarget = retarget          # None | 'full' | 'bounded' | 'se2' (full shift + rotation about the vertical axis by the estimated yaw)
         self.dense_mode = dense_mode      # 'abs' | 'delta' (rev.3 potential-based shaping)
         self.stagger = stagger            # rev.3: desynchronise envs at the first reset (negative k = idle at cmd[0])
         self.reward_terms = reward_terms  # diagnostics only: keep a subset of reward terms
@@ -289,6 +289,13 @@ class ResidualEnv(VecEnv):
             if self.retarget == 'bounded':
                 est_off = est_off.clamp(-RES_POS_M, RES_POS_M)
             self.retarget_shift[ids] = est_off
+            if self.retarget == 'se2':
+                if getattr(self, 'retarget_yaw', None) is None:
+                    self.retarget_yaw = torch.zeros(self.num_envs, device=dev)
+                est_yaw = torch.deg2rad(self.pert['yaw_deg'][ids])
+                if self.use_obs_noise:
+                    est_yaw = est_yaw + self.obs_bias[ids, 3]
+                self.retarget_yaw[ids] = est_yaw
         self.hold_bottom_min[ids] = 1e9
         self.hold_started[ids] = False
         self.hold_drift[ids] = 0
@@ -368,10 +375,19 @@ class ResidualEnv(VecEnv):
         for i in range(DECIMATION):
             kk = torch.clamp(self.k, 0, self.T - 1)
             nom = self.cmd[kk]
+            nom_p, nom_q = nom[:, :3], nom[:, 3:]
             shift = d_pos
             if self.retarget:
                 shift = shift + self.retarget_shift * self.retarget_w[kk][:, None]
-            tcp_cmd = torch.cat([nom[:, :3] + shift, quat_mul(d_q, nom[:, 3:])], 1)
+            if self.retarget == 'se2':
+                # rigid SE(2) re-targeting: rotate the nominal about the vertical axis through the nominal object start
+                # by the estimated yaw (same weight ramp as the shift: full before lift, back to 0 by the end of lift)
+                a_z = self.retarget_yaw * self.retarget_w[kk]
+                qz = quat_from_euler_xyz(torch.zeros_like(a_z), torch.zeros_like(a_z), a_z)
+                c0 = self.init_pose[None, :3]
+                nom_p = quat_apply(qz, nom_p - c0) + c0
+                nom_q = quat_mul(qz, nom_q)
+            tcp_cmd = torch.cat([nom_p + shift, quat_mul(d_q, nom_q)], 1)
             hand_cmd = torch.cat(combine_frame_transforms(tcp_cmd[:, :3], tcp_cmd[:, 3:], -self.tcp_off, self.ident), 1)
             hpos_b, hquat_b, _, _ = self._tcp_actual()
             self.ik.set_command(hand_cmd)
