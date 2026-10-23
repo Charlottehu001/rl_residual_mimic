@@ -1,0 +1,11 @@
+{
+ "date": "2026-10-23",
+ "code": {"repo": "https://github.com/Tao-11-chen/ForeHOI", "path": "tools/ForeHOI", "commit": "0a8d534882d020a37ccff8447820d2c09234ea43", "license": "MIT"},
+ "hf_model": {"repo": "YuantaoChen/ForeHOI", "revision": "89d7061b3977a1d540211ab0de4eb2af3dc94f5c", "gated": false,
+   "downloaded_sha256_verified_against_hf_lfs": ["checkpoints/forehoi.ckpt", "checkpoints/ss_encoder.pt", "weights/DA3/model.safetensors", "weights/foundationpose/refiner/model_best.pth", "weights/foundationpose/scorer/model_best.pth", "weights/sam2.1_hiera_large.pt"],
+   "symlinked_from_tools/sam-3d-objects/checkpoints/hf (sha256 identical to HF copy)": ["ss_generator.ckpt", "slat_generator.ckpt", "ss_decoder.ckpt", "slat_decoder_gs.ckpt", "slat_decoder_gs_4.ckpt", "slat_decoder_mesh.ckpt", "slat_decoder_mesh.pt"]},
+ "env": {"path": "tools/forehoi_env", "how": "conda --clone tools/sam3d_env (offline, conda-forge override); removed cloned editable sam3d_objects link; pip added gradio_litmodel3d evo moviepy==1.0.3 e3nn pillow_heif pycolmap transformations ruamel.yaml kornia GPUtil (gradio re-pinned 5.49.0)",
+   "compiled_from_source": {"nvdiffrast": "253ac4fcea7de5f396371124af597e6cc957bfae (tools/forehoi_src)", "sam2": "2b90b9f5ceec907a1c18123530e92e794ad901a4 (with _C)", "FoundationPose mycpp": "rebuilt from repo sources without unused Boost; shipped prebuilt .so moved to tools/forehoi_src/mycpp_prebuilt_from_repo.so"},
+   "arch": "TORCH_CUDA_ARCH_LIST=8.9, nvcc 12.1 from env"},
+ "gpu_used_during_install": false
+}
