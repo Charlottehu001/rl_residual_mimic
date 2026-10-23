@@ -456,6 +456,8 @@ class ResidualEnv(VecEnv):
             self.err_close_acc += reach_err[close_end].tolist()
             self.err_close_acc = self.err_close_acc[-512:]
             self.sticky['/metric/err_at_close_mm'] = 1000 * float(np.mean(self.err_close_acc))
+        if 'mimic' in terms:
+            log['/metric/mimic_pre'] = _m(pre, terms['mimic'])          # per-env value, not diluted by the phase mix
         log['/residual/pos_mean_abs'] = float(a[:, :3].abs().mean())
         log['/residual/rot_mean_abs'] = float(a[:, 3:6].abs().mean())
         log['/residual/width_mean_abs'] = float(a[:, 6].abs().mean())
