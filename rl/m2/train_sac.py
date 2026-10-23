@@ -55,11 +55,13 @@ from rl.m2.sac_common import SACBC, Critic, Policy, ResidualSkrlWrapper  # noqa:
 
 def main():
     set_seed(args.seed)
-    run = args.run_name or f'{args.case}_sac'
-    env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb='random',
+    run = args.run_name or f"{args.case.replace(',', '+')}_sac"
+    cases = [args.nominal_root / c for c in args.case.split(',')]   # several cases: env i runs case i % C
+    env = ResidualEnv(cases if len(cases) > 1 else cases[0], args.num_envs, device, seed=args.seed, perturb='random',
                       reward_terms=args.reward_terms.split(',') if args.reward_terms else None, reward_scale=args.reward_scale,
                       dense_mode=args.dense_mode, retarget=args.retarget)
     wenv = ResidualSkrlWrapper(env)
+    print(f'env ready: cases={env.case_ids} envs/case={[int((env.case_of_env == c).sum()) for c in range(env.num_cases)]}', flush=True)
     print(f'env ready: T={env.T}, {env.max_episode_length} policy steps, obs {wenv.observation_space.shape} state {wenv.state_space.shape}', flush=True)
     log_dir = Path('artifacts/m2/runs') / run
     log_dir.mkdir(parents=True, exist_ok=True)

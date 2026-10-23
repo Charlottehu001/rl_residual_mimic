@@ -59,18 +59,30 @@ DELTA_GAIN = 5.0         # rev.3 'delta' mode: dense terms become K*(phi_t - phi
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
                  obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs', stagger=True):
-        self.case_dir = Path(case_dir)
-        self.meta = meta = json.loads((self.case_dir / 'meta.json').read_text())
-        nom = np.load(self.case_dir / 'nominal.npz')
+        # One or several cases (nominal dirs). With several, env i runs case i % C: a different object USD, start pose,
+        # place goal and nominal per case; everything scene-level (gripper gains, solver, acceptance, phases) must agree.
+        self.case_dirs = [Path(c) for c in (case_dir if isinstance(case_dir, (list, tuple)) else [case_dir])]
+        self.case_dir = self.case_dirs[0]
+        metas = [json.loads((c / 'meta.json').read_text()) for c in self.case_dirs]
+        self.meta = meta = metas[0]
+        for m_ in metas[1:]:
+            for key in ('gripper', 'solver_iterations', 'acceptance', 'two_finger_check', 'carry_phases', 'physics_dt', 'phases',
+                        'robot_filtered_pairs'):
+                if json.dumps(m_.get(key), sort_keys=True) != json.dumps(meta.get(key), sort_keys=True):
+                    raise ValueError(f'multi-case env: {key} differs between cases')
+        noms = [np.load(c / 'nominal.npz') for c in self.case_dirs]
+        self.num_cases = C = len(self.case_dirs)
+        self.case_ids = [m_['case_id'] for m_ in metas]
         self.num_envs = n = num_envs
         self.num_actions = NUM_ACTIONS
         self.device = device
+        self.case_of_env = torch.arange(n, device=device) % C
         self.seed = seed
         self.perturb_mode = perturb
         self.residual = residual
         self.use_obs_noise = obs_noise
         self.video = video
-        self.cfg = dict(case=meta['case_id'], residual=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M, smooth=ACTION_SMOOTH),
+        self.cfg = dict(case=self.case_ids, residual=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M, smooth=ACTION_SMOOTH),
                         dense_mode=dense_mode, delta_gain=DELTA_GAIN,
                         decimation=DECIMATION, stagger=stagger, obs_noise=OBS_NOISE if obs_noise else None)
         dt = self.dt = meta['physics_dt']
@@ -96,13 +108,17 @@ class ResidualEnv(VecEnv):
         cfg.robot.spawn.articulation_props.solver_velocity_iteration_count = 4
         cfg.ground.init_state.pos = (0, 0, -.12)
         init = meta['object']['initial_pose_world']
+        inits = np.array([m_['object']['initial_pose_world'] for m_ in metas], dtype=np.float32)      # (C, 7)
+        usd_paths = [str((c / m_['object']['usda']).resolve()) for c, m_ in zip(self.case_dirs, metas)]
+        rigid_props = sim_utils.RigidBodyPropertiesCfg(disable_gravity=False, max_depenetration_velocity=1.,
+                                                       solver_position_iteration_count=meta['solver_iterations'],
+                                                       solver_velocity_iteration_count=4)
+        if C > 1:   # Isaac Lab multi-asset spawner: env i gets usd_path[i % C] (random_choice=False), matching case_of_env
+            spawn = sim_utils.MultiUsdFileCfg(usd_path=usd_paths, random_choice=False, activate_contact_sensors=True, rigid_props=rigid_props)
+        else:
+            spawn = sim_utils.UsdFileCfg(usd_path=usd_paths[0], activate_contact_sensors=True, rigid_props=rigid_props)
         cfg.cube = RigidObjectCfg(
-            prim_path='{ENV_REGEX_NS}/Object',
-            spawn=sim_utils.UsdFileCfg(
-                usd_path=str((self.case_dir / meta['object']['usda']).resolve()), activate_contact_sensors=True,
-                rigid_props=sim_utils.RigidBodyPropertiesCfg(disable_gravity=False, max_depenetration_velocity=1.,
-                                                             solver_position_iteration_count=meta['solver_iterations'],
-                                                             solver_velocity_iteration_count=4)),
+            prim_path='{ENV_REGEX_NS}/Object', spawn=spawn,
             init_state=RigidObjectCfg.InitialStateCfg(pos=tuple(init[:3]), rot=tuple(init[3:])))
         prefix = '{ENV_REGEX_NS}/' + ROBOTIQ
         cfg.finger_contact = ContactSensorCfg(
@@ -150,9 +166,14 @@ class ResidualEnv(VecEnv):
         self.all_ids = torch.arange(n, device='cpu')
         self.base_mass = self.obj.data.default_mass.clone()
         self.base_mat = self.obj.root_physx_view.get_material_properties().clone()
-        st = Usd.Stage.Open(str(self.case_dir / meta['object']['usda']))
-        pts = np.array(UsdGeom.Mesh(st.GetPrimAtPath('/Object/Mesh')).GetPointsAttr().Get())
-        self.hull = torch.tensor(trimesh.PointCloud(pts).convex_hull.vertices, device=device, dtype=torch.float32)
+        hulls = []
+        for c, m_ in zip(self.case_dirs, metas):
+            st = Usd.Stage.Open(str(c / m_['object']['usda']))
+            pts = np.array(UsdGeom.Mesh(st.GetPrimAtPath('/Object/Mesh')).GetPointsAttr().Get())
+            hulls.append(trimesh.PointCloud(pts).convex_hull.vertices)
+        vmax = max(len(h) for h in hulls)
+        hulls = [np.concatenate([h, np.repeat(h[:1], vmax - len(h), 0)]) for h in hulls]   # pad by repeating a vertex (min over vertices unchanged)
+        self.hull = torch.tensor(np.stack(hulls), device=device, dtype=torch.float32)[self.case_of_env]   # (n, Vmax, 3)
         if video:
             cam = scene['tiled_camera']
             eye = torch.tensor([1.30, .75, .65], device=device).repeat(n, 1) + self.origins
@@ -160,52 +181,67 @@ class ResidualEnv(VecEnv):
             cam.set_world_poses_from_view(eye, look)
 
         # ---- nominal ----
-        self.cmd = torch.tensor(nom['tcp_command_base'], device=device)           # (T, 7)
-        self.width = torch.tensor(nom['gripper_width_m'], device=device)          # (T,)
-        self.phase = torch.tensor(nom['phase_id'].astype(np.int64), device=device)
+        # Nominals of all cases padded to the longest (last row repeated); per-env length Tn ends each env's episode.
+        Ts = [len(nm['phase_id']) for nm in noms]
+        Tmax = max(Ts)
+
+        def _pad(x, T_):
+            return np.concatenate([x, np.repeat(x[-1:], Tmax - T_, 0)], 0)
+        self.cmd = torch.tensor(np.stack([_pad(nm['tcp_command_base'], T_) for nm, T_ in zip(noms, Ts)]), device=device)   # (C, Tmax, 7)
+        self.width = torch.tensor(np.stack([_pad(nm['gripper_width_m'], T_) for nm, T_ in zip(noms, Ts)]), device=device)  # (C, Tmax)
+        self.phase = torch.tensor(np.stack([_pad(nm['phase_id'].astype(np.int64), T_) for nm, T_ in zip(noms, Ts)]), device=device)
         self.names = meta['phases']
-        self.T = len(self.phase)
+        self.T = Tmax
+        self.Tn = torch.tensor(Ts, device=device, dtype=torch.long)[self.case_of_env]    # (n,) nominal length of each env's case
         self.max_episode_length = int(math.ceil(self.T / DECIMATION))
         self.episode_length_buf = torch.zeros(n, dtype=torch.long, device=device)
         self.k = torch.zeros(n, dtype=torch.long, device=device)   # physics-step index into the nominal
-        self.init_pose = torch.tensor(init, device=device, dtype=torch.float32)
-        self.goal_xy = torch.tensor(np.array(init[:2]) + np.array(meta['place_displacement_world_m'][:2]),
-                                    device=device, dtype=torch.float32)
+        init_c = torch.tensor(inits, device=device)                                             # (C, 7)
+        self.init_pose = init_c[self.case_of_env]                                              # (n, 7)
+        goal_c = torch.tensor(np.array([np.array(m_['object']['initial_pose_world'][:2]) + np.array(m_['place_displacement_world_m'][:2])
+                                        for m_ in metas]), device=device, dtype=torch.float32)  # (C, 2)
+        self.goal_xy = goal_c[self.case_of_env]                                                # (n, 2)
         self.acc = meta['acceptance']
         self.carry_phases = set(meta.get('carry_phases', ['hold']))
         ph = {k: i for i, k in enumerate(self.names)}
         self.ph = ph
-        k_close_end = int((self.phase == ph['close']).nonzero().max())
-        k_rel = int((self.phase == ph['release']).nonzero().min())
-        # Reference object pose while carried: nominal TCP(k) o (nominal TCP at grasp)^-1 o nominal object start.
-        ci, cq = self.cmd[k_close_end, :3], self.cmd[k_close_end, 3:]
-        rel_p, rel_q = subtract_frame_transforms(ci[None], cq[None], self.init_pose[None, :3], self.init_pose[None, 3:])
-        rp, rq = combine_frame_transforms(self.cmd[:, :3], self.cmd[:, 3:], rel_p.expand(self.T, -1), rel_q.expand(self.T, -1))
-        ref = torch.cat([rp, rq], 1)
-        ref[:k_close_end] = self.init_pose
-        ref[k_rel:] = ref[k_rel - 1]
-        self.ref_obj = ref                                                     # (T, 7) base frame
-        # Nominal TCP relative to the nominal object start pose (re-expressed on the actual object for the reach reward).
-        gp, gq = subtract_frame_transforms(self.init_pose[None, :3].expand(self.T, -1), self.init_pose[None, 3:].expand(self.T, -1),
-                                           self.cmd[:, :3], self.cmd[:, 3:])
-        self.tcp_in_obj = torch.cat([gp, gq], 1)
+        refs, tios, ws, wrs = [], [], [], []
+        for c_ in range(C):
+            cmd_c, ph_c, T_c, ip = self.cmd[c_], self.phase[c_], Ts[c_], init_c[c_]
+            k_close_end = int((ph_c[:T_c] == ph['close']).nonzero().max())
+            k_rel = int((ph_c[:T_c] == ph['release']).nonzero().min())
+            # Reference object pose while carried: nominal TCP(k) o (nominal TCP at grasp)^-1 o nominal object start.
+            ci, cq = cmd_c[k_close_end, :3], cmd_c[k_close_end, 3:]
+            rel_p, rel_q = subtract_frame_transforms(ci[None], cq[None], ip[None, :3], ip[None, 3:])
+            rp, rq = combine_frame_transforms(cmd_c[:, :3], cmd_c[:, 3:], rel_p.expand(Tmax, -1), rel_q.expand(Tmax, -1))
+            ref = torch.cat([rp, rq], 1)
+            ref[:k_close_end] = ip
+            ref[k_rel:] = ref[k_rel - 1]
+            refs.append(ref)
+            # Nominal TCP relative to the nominal object start pose (re-expressed on the actual object for the reach reward).
+            gp, gq = subtract_frame_transforms(ip[None, :3].expand(Tmax, -1), ip[None, 3:].expand(Tmax, -1), cmd_c[:, :3], cmd_c[:, 3:])
+            tios.append(torch.cat([gp, gq], 1))
+            w = torch.zeros(Tmax, device=device)
+            k_lift = (ph_c[:T_c] == ph['lift']).nonzero().flatten()
+            w[:int(k_lift.min())] = 1.0
+            w[k_lift] = torch.linspace(1.0, 0.0, len(k_lift), device=device)
+            # se2 rotation weight: 0 while at home (settle), ramps to 1 over approach_above, then the shift ramp. Rotating the
+            # home pose about the object (up to 30 deg at ~0.5 m) would command a jump of the whole arm at the start.
+            wr = w.clone()
+            k_app = (ph_c[:T_c] == ph['approach_above']).nonzero().flatten()
+            wr[:int(k_app.min())] = 0.0
+            wr[k_app] = torch.linspace(0.0, 1.0, len(k_app), device=device)
+            ws.append(w)
+            wrs.append(wr)
+        self.ref_obj = torch.stack(refs)          # (C, Tmax, 7) base frame
+        self.tcp_in_obj = torch.stack(tios)       # (C, Tmax, 7)
+        self.retarget_w = torch.stack(ws)         # (C, Tmax)
+        self.retarget_wrot = torch.stack(wrs)     # (C, Tmax)
         self.is_pre = torch.tensor([self.names[i] in PRE_GRASP for i in range(len(self.names))], device=device)
         self.is_carry = torch.tensor([self.names[i] in CARRY for i in range(len(self.names))], device=device)
         self.is_hold = torch.tensor([self.names[i] in self.carry_phases for i in range(len(self.names))], device=device)
         self.is_post = torch.tensor([self.names[i] in POST for i in range(len(self.names))], device=device)
         self.is_wd = torch.tensor([self.names[i] in ('withdraw', 'observe_clear') for i in range(len(self.names))], device=device)
-        w = torch.zeros(self.T, device=device)
-        k_lift = (self.phase == ph['lift']).nonzero().flatten()
-        w[:int(k_lift.min())] = 1.0
-        w[k_lift] = torch.linspace(1.0, 0.0, len(k_lift), device=device)
-        self.retarget_w = w
-        # se2 rotation weight: 0 while at home (settle), ramps to 1 over approach_above, then the shift ramp. Rotating the
-        # home pose about the object (up to 30 deg at ~0.5 m) would command a jump of the whole arm at the start.
-        wr = w.clone()
-        k_app = (self.phase == ph['approach_above']).nonzero().flatten()
-        wr[:int(k_app.min())] = 0.0
-        wr[k_app] = torch.linspace(0.0, 1.0, len(k_app), device=device)
-        self.retarget_wrot = wr
 
         # ---- per-env state ----
         self.pert = {k: torch.zeros(n, device=device) for k in ('dx', 'dy', 'yaw_deg', 'mass_scale', 'friction_scale')}
@@ -240,8 +276,8 @@ class ResidualEnv(VecEnv):
         p = self.obj.data.root_pose_w
         lp = p[:, :3] - self.origins
         n = self.num_envs
-        v = quat_apply(p[:, None, 3:].expand(-1, self.hull.shape[0], -1).reshape(-1, 4),
-                       (self.hull[None] * self.size_scale[:, None, None]).reshape(-1, 3)).reshape(n, -1, 3)
+        v = quat_apply(p[:, None, 3:].expand(-1, self.hull.shape[1], -1).reshape(-1, 4),
+                       (self.hull * self.size_scale[:, None, None]).reshape(-1, 3)).reshape(n, -1, 3)
         bottom = (v[..., 2] + p[:, None, 2]).min(1).values
         return lp, p[:, 3:], bottom
 
@@ -265,12 +301,12 @@ class ResidualEnv(VecEnv):
         jp = self.robot.data.default_joint_pos[ids].clone()
         self.robot.write_joint_state_to_sim(jp, torch.zeros_like(jp), env_ids=ids)
         self.robot.set_joint_position_target(jp, env_ids=ids)
-        pos = self.init_pose[:3].repeat(n, 1) + self.origins[ids]
+        pos = self.init_pose[ids, :3] + self.origins[ids]
         pos[:, 0] += self.pert['dx'][ids]
         pos[:, 1] += self.pert['dy'][ids]
         yaw = torch.deg2rad(self.pert['yaw_deg'][ids])
         q_yaw = quat_from_euler_xyz(torch.zeros_like(yaw), torch.zeros_like(yaw), yaw)
-        quat = quat_mul(q_yaw, self.init_pose[3:].repeat(n, 1))
+        quat = quat_mul(q_yaw, self.init_pose[ids, 3:])
         self.obj.write_root_pose_to_sim(torch.cat([pos, quat], 1), env_ids=ids)
         self.obj.write_root_velocity_to_sim(torch.zeros(n, 6, device=dev), env_ids=ids)
         masses = self.obj.root_physx_view.get_masses()
@@ -326,8 +362,8 @@ class ResidualEnv(VecEnv):
     # ------------------------------------------------------------------ observations
     def get_observations(self):
         n, dev = self.num_envs, self.device
-        kk = torch.clamp(self.k, 0, self.T - 1)
-        k_ahead = torch.clamp(self.k + DECIMATION * 10, 0, self.T - 1)
+        kk = torch.minimum(self.k.clamp(min=0), self.Tn - 1)
+        k_ahead = torch.minimum((self.k + DECIMATION * 10).clamp(min=0), self.Tn - 1)
         lp, lq, bottom = self._obj_state()
         hpos_b, hquat_b, tp, tq = self._tcp_actual()
         # noisy object pose estimate (actor): per-episode bias + per-step jitter in position and yaw
@@ -340,22 +376,22 @@ class ResidualEnv(VecEnv):
         q = self.robot.data.joint_pos[:, self.arm_ids]
         qd = self.robot.data.joint_vel[:, self.arm_ids]
         grip = self.robot.data.joint_pos[:, self.grip_id]
-        phase_1h = torch.nn.functional.one_hot(self.phase[kk], len(self.names)).float()
-        tfrac = (kk.float() / self.T)[:, None]
-        nom_now = self.cmd[kk]
-        nom_ahead = self.cmd[k_ahead]
+        phase_1h = torch.nn.functional.one_hot(self.phase[self.case_of_env, kk], len(self.names)).float()
+        tfrac = (kk.float() / self.Tn.float())[:, None]
+        nom_now = self.cmd[self.case_of_env, kk]
+        nom_ahead = self.cmd[self.case_of_env, k_ahead]
         obj_in_tcp_p, obj_in_tcp_q = subtract_frame_transforms(tp, tq, est_p, est_q)
         # explicit perturbation features from the *estimate*: object offset from the nominal start pose, and the
         # nominal TCP re-expressed on the estimated object minus the nominal TCP (rigid re-targeting hint)
-        delta_p = est_p - self.init_pose[None, :3]
-        q_rel = quat_mul(est_q, quat_inv(self.init_pose[None, 3:]).expand(n, -1))
+        delta_p = est_p - self.init_pose[:, :3]
+        q_rel = quat_mul(est_q, quat_inv(self.init_pose[:, 3:]))
         yaw_rel = torch.atan2(2 * (q_rel[:, 0] * q_rel[:, 3] + q_rel[:, 1] * q_rel[:, 2]),
                               1 - 2 * (q_rel[:, 2] ** 2 + q_rel[:, 3] ** 2))
-        des_p, des_q = combine_frame_transforms(est_p, est_q, self.tcp_in_obj[kk, :3], self.tcp_in_obj[kk, 3:])
-        self.bc_target_shift = (des_p - nom_now[:, :3]) * self.retarget_w[kk][:, None]   # B1 shift from the estimate (warm start)
+        des_p, des_q = combine_frame_transforms(est_p, est_q, self.tcp_in_obj[self.case_of_env, kk, :3], self.tcp_in_obj[self.case_of_env, kk, 3:])
+        self.bc_target_shift = (des_p - nom_now[:, :3]) * self.retarget_w[self.case_of_env, kk][:, None]   # B1 shift from the estimate (warm start)
         hint = torch.cat([delta_p, torch.sin(yaw_rel)[:, None], torch.cos(yaw_rel)[:, None], des_p - nom_now[:, :3],
                           quat_mul(des_q, quat_inv(nom_now[:, 3:]))], 1)
-        policy = torch.cat([q, qd * 0.1, tp, tq, grip, nom_now, nom_ahead - nom_now, self.width[kk][:, None],
+        policy = torch.cat([q, qd * 0.1, tp, tq, grip, nom_now, nom_ahead - nom_now, self.width[self.case_of_env, kk][:, None],
                             est_p, est_q, obj_in_tcp_p, obj_in_tcp_q, hint, phase_1h, tfrac, self.prev_action], 1)
         f = self.contact.data.force_matrix_w[:, 0]
         fn = torch.linalg.vector_norm(f, dim=-1)
@@ -380,18 +416,18 @@ class ResidualEnv(VecEnv):
         rew = torch.zeros(n, device=dev)
         terms = {}
         for i in range(DECIMATION):
-            kk = torch.clamp(self.k, 0, self.T - 1)
-            nom = self.cmd[kk]
+            kk = torch.minimum(self.k.clamp(min=0), self.Tn - 1)
+            nom = self.cmd[self.case_of_env, kk]
             nom_p, nom_q = nom[:, :3], nom[:, 3:]
             shift = d_pos
             if self.retarget:
-                shift = shift + self.retarget_shift * self.retarget_w[kk][:, None]
+                shift = shift + self.retarget_shift * self.retarget_w[self.case_of_env, kk][:, None]
             if self.retarget == 'se2':
                 # rigid SE(2) re-targeting: rotate the nominal about the vertical axis through the nominal object start
                 # by the estimated yaw (weight 0 at home, 1 from the end of approach_above until lift, back to 0 by its end)
-                a_z = self.retarget_yaw * self.retarget_wrot[kk]
+                a_z = self.retarget_yaw * self.retarget_wrot[self.case_of_env, kk]
                 qz = quat_from_euler_xyz(torch.zeros_like(a_z), torch.zeros_like(a_z), a_z)
-                c0 = self.init_pose[None, :3]
+                c0 = self.init_pose[:, :3]
                 nom_p = quat_apply(qz, nom_p - c0) + c0
                 nom_q = quat_mul(qz, nom_q)
             tcp_cmd = torch.cat([nom_p + shift, quat_mul(d_q, nom_q)], 1)
@@ -403,7 +439,7 @@ class ResidualEnv(VecEnv):
             target = self.ik.compute(hpos_b, hquat_b, jac, q)
             lim = self.robot.data.soft_joint_pos_limits[:, self.arm_ids]
             self.robot.set_joint_position_target(torch.clamp(target, lim[..., 0], lim[..., 1]), joint_ids=self.arm_ids)
-            w = torch.clamp(self.width[kk] + d_w, 0, GRIPPER_MAX_WIDTH_M)
+            w = torch.clamp(self.width[self.case_of_env, kk] + d_w, 0, GRIPPER_MAX_WIDTH_M)
             closed = 1.0 - w / GRIPPER_MAX_WIDTH_M
             self.robot.set_joint_position_target((closed * GRIPPER_CLOSED_JOINT_RAD)[:, None], joint_ids=self.grip_id)
             self.scene.write_data_to_sim()
@@ -414,22 +450,22 @@ class ResidualEnv(VecEnv):
         self.episode_length_buf += 1
         self.prev_action = a
         # ---- reward (policy rate) ----
-        kk = torch.clamp(self.k - 1, 0, self.T - 1)
-        ph = self.phase[kk]
+        kk = torch.minimum((self.k - 1).clamp(min=0), self.Tn - 1)
+        ph = self.phase[self.case_of_env, kk]
         lp, lq, bottom = self._obj_state()
         _, _, tp, tq = self._tcp_actual()
         f = self.contact.data.force_matrix_w[:, 0]
         fn = torch.linalg.vector_norm(f, dim=-1)
         two = (fn[:, LEFT_IDX].sum(1) > 0.05) & (fn[:, RIGHT_IDX].sum(1) > 0.05)
         # reach: nominal TCP re-expressed on the actual object
-        gp, gq = self.tcp_in_obj[kk, :3], self.tcp_in_obj[kk, 3:]
+        gp, gq = self.tcp_in_obj[self.case_of_env, kk, :3], self.tcp_in_obj[self.case_of_env, kk, 3:]
         des_p, des_q = combine_frame_transforms(lp, lq, gp, gq)
         reach_err = torch.linalg.vector_norm(tp - des_p, dim=1)
         pre = self.is_pre[ph]
         phi_reach = torch.exp(-reach_err / REACH_SCALE_M)
         terms['reach'] = pre.float() * phi_reach
         # track: object vs reference trajectory
-        ref = self.ref_obj[kk]
+        ref = self.ref_obj[self.case_of_env, kk]
         track_err = torch.linalg.vector_norm(lp - ref[:, :3], dim=1)
         rot_err = quat_error_magnitude(lq, ref[:, 3:])
         carry = self.is_carry[ph]
@@ -438,7 +474,7 @@ class ResidualEnv(VecEnv):
         terms['contact'] = 0.5 * (carry & two).float()
         terms['lift'] = 0.5 * (self.is_hold[ph] & (bottom > self.acc['hold_min_object_bottom_m'])).float()
         post = self.is_post[ph]
-        place_err = torch.linalg.vector_norm(lp[:, :2] - self.goal_xy[None], dim=1)
+        place_err = torch.linalg.vector_norm(lp[:, :2] - self.goal_xy, dim=1)
         phi_place = torch.exp(-place_err / 0.03)
         terms['place'] = post.float() * phi_place
         if self.dense_mode == 'delta':
@@ -458,17 +494,17 @@ class ResidualEnv(VecEnv):
         terms['action'] = -0.05 * (a * a).sum(1)
         fell = (lp[:, 2] < -0.05) | (carry & (track_err > 0.25))
         terms['fell'] = -2.0 * fell.float()
-        nxt_ph = self.phase[torch.clamp(kk + DECIMATION, max=self.T - 1)]
+        nxt_ph = self.phase[self.case_of_env, torch.minimum(kk + DECIMATION, self.Tn - 1)]
         lift_end = (ph == self.ph['lift']) & (nxt_ph != self.ph['lift'])
         terms['lift_bonus'] = LIFT_BONUS * (lift_end & two & (bottom > self.acc['hold_min_object_bottom_m'])).float()
         if self.reward_terms is not None and 'mimic' in self.reward_terms:
             # plumbing test: supervised-like reward, applied position residual vs the (true) rigid re-targeting shift
-            target = torch.clamp(des_p - self.cmd[kk, :3], -RES_POS_M, RES_POS_M)
+            target = torch.clamp(des_p - self.cmd[self.case_of_env, kk, :3], -RES_POS_M, RES_POS_M)
             terms['mimic'] = -pre.float() * torch.linalg.vector_norm(d_pos - target, dim=1) / RES_POS_M
         for k_, v in terms.items():
             if self.reward_terms is None or k_ in self.reward_terms:
                 rew += v * self.reward_scale
-        timeout = self.k >= self.T
+        timeout = self.k >= self.Tn
         done = timeout | (fell & self.early_term)
         # rsl_rl logs only keys present in the first per-step dict of an iteration: emit every key every step,
         # success rates are sticky (last completed batch).
@@ -479,7 +515,7 @@ class ResidualEnv(VecEnv):
         log['/metric/reach_err_pre_mm'] = 1000 * _m(pre & (ph != self.ph['settle']), reach_err)
         log['/metric/track_err_carry_mm'] = 1000 * _m(carry, track_err)
         log['/metric/place_err_post_mm'] = 1000 * _m(post, place_err)
-        close_end = (ph == self.ph['close']) & (self.phase[torch.clamp(kk + DECIMATION, max=self.T - 1)] != self.ph['close'])
+        close_end = (ph == self.ph['close']) & (self.phase[self.case_of_env, torch.minimum(kk + DECIMATION, self.Tn - 1)] != self.ph['close'])
         if close_end.any():
             self.err_close_acc += reach_err[close_end].tolist()
             self.err_close_acc = self.err_close_acc[-512:]
@@ -526,7 +562,7 @@ class ResidualEnv(VecEnv):
         return self.get_observations(), rew, done, extras
 
     def _score_substep(self, kk):
-        ph = self.phase[kk]
+        ph = self.phase[self.case_of_env, kk]
         lp, lq, bottom = self._obj_state()
         f = self.contact.data.force_matrix_w[:, 0]
         fn = torch.linalg.vector_norm(f, dim=-1)
@@ -544,8 +580,8 @@ class ResidualEnv(VecEnv):
         wd = self.is_wd[ph]
         self.wd_force_max = torch.where(wd, torch.maximum(self.wd_force_max, fn[:, GRIPPER_IDX].max(1).values), self.wd_force_max)
         # phase-end snapshots
-        nxt = torch.clamp(kk + 1, max=self.T - 1)
-        last = (kk == self.T - 1) | (self.phase[nxt] != ph)
+        nxt = torch.minimum(kk + 1, self.Tn - 1)
+        last = (kk == self.Tn - 1) | (self.phase[self.case_of_env, nxt] != ph)
         motor = self.robot.data.joint_pos[:, self.grip_id[0]]
         for name, s in self.snap.items():
             m = last & (ph == self.ph[name])
@@ -559,7 +595,7 @@ class ResidualEnv(VecEnv):
         acc, dev = self.acc, self.device
         held, rel_, wd = (self.snap[k] for k in ('hold', 'after_release', 'observe_clear'))
         release_drop = held['bottom'][ids] - rel_['bottom'][ids]
-        place_err = torch.linalg.vector_norm(rel_['pos'][ids, :2] - self.goal_xy[None], dim=1)
+        place_err = torch.linalg.vector_norm(rel_['pos'][ids, :2] - self.goal_xy[ids], dim=1)
         wd_motion = torch.linalg.vector_norm(wd['pos'][ids] - rel_['pos'][ids], dim=1)
         z = torch.tensor([[0., 0., 1.]], device=dev).repeat(len(ids), 1)
         ax_rel, ax_wd = quat_apply(rel_['quat'][ids], z), quat_apply(wd['quat'][ids], z)

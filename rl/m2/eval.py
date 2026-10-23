@@ -23,6 +23,7 @@ parser.add_argument('--nominal_root', type=Path, default=Path('artifacts/m1_b0/n
 parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--video', action='store_true')
 parser.add_argument('--no_obs_noise', action='store_true')
+parser.add_argument('--dump_actions', action='store_true', help='save per-step tanh actions, phase and gripper width to actions.npz (mechanism analysis)')
 parser.add_argument('--sac_checkpoint', default=None, help='skrl SAC checkpoint (rl.m2.train_sac) instead of --checkpoint')
 parser.add_argument('--retarget', default=None, choices=[None, 'full', 'bounded', 'se2'], help='B1 baseline instead of a policy')
 args, remaining = parser.parse_known_args()
@@ -51,6 +52,8 @@ def main():
     env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb=args.perturb,
                       video=args.video, residual=(args.checkpoint or args.sac_checkpoint) is not None, obs_noise=not args.no_obs_noise,
                       fixed_pert=pert, early_term=False, retarget=args.retarget, stagger=False)
+    if env.num_cases > 1:
+        raise ValueError('eval scores one case per run (final checks are read at the last step); pass a single --case')
     policy = None
     if args.sac_checkpoint:
         from rl.m2.sac_common import load_sac_policy
@@ -73,12 +76,17 @@ def main():
     act_sq = torch.zeros(n, env.num_actions, device=device)
     tot = torch.zeros(n, device=device)
     t0 = time.time()
+    dump = dict(act=[], phase=[], width_cmd=[], k=[]) if args.dump_actions else None
     for i in range(env.max_episode_length):
         with torch.inference_mode():
             a = policy(obs) if policy is not None else torch.zeros(n, env.num_actions, device=device)
         obs, rew, done, extras = env.step(a)
         tot += rew
         at = torch.tanh(a.clamp(-5, 5))
+        if dump is not None:
+            kk = torch.minimum((env.k - 1).clamp(min=0), env.Tn - 1)
+            dump['act'].append(at.cpu().numpy()); dump['k'].append(kk.cpu().numpy())
+            dump['phase'].append(env.phase[env.case_of_env, kk].cpu().numpy()); dump['width_cmd'].append(env.width[env.case_of_env, kk].cpu().numpy())
         act_abs += at.abs()
         act_sq += at * at
         if writer is not None:
@@ -103,6 +111,7 @@ def main():
     steps = env.max_episode_length
     for e in range(n):
         row = {k: float(v[e]) for k, v in pert.items()}
+        row['case'] = env.case_ids[int(env.case_of_env[e])]
         row.update({f'check_{k}': bool(v[e]) for k, v in checks.items()})
         row.update(success=bool(success[e]), **{k: float(v[e]) for k, v in metrics.items()},
                    return_=float(tot[e]),
@@ -118,6 +127,8 @@ def main():
                    residual_mean_abs=(act_abs.mean(0) / steps).cpu().tolist())
     (args.output / 'summary.json').write_text(json.dumps(summary, indent=2))
     (args.output / 'per_env.json').write_text(json.dumps(per_env, indent=1))
+    if dump is not None:
+        np.savez_compressed(args.output / 'actions.npz', phases=np.array(env.names), **{k: np.stack(v) for k, v in dump.items()})
     print(json.dumps({k: summary[k] for k in ('success_rate', 'check_rates', 'residual_mean_abs', 'wall_time_s')}, indent=1))
 
 
