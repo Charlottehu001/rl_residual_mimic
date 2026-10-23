@@ -1,0 +1,56 @@
+{
+  "case": "can_soup__fh",
+  "perturb": "random",
+  "seed": 0,
+  "num_envs": 16,
+  "ranges": {
+    "xy_radius_m": 0.05,
+    "yaw_deg": 30.0,
+    "mass_scale": [
+      0.5,
+      2.0
+    ],
+    "friction_scale": [
+      0.5,
+      1.2
+    ],
+    "size_scale": [
+      0.9,
+      1.1
+    ]
+  },
+  "sweep_levels": null,
+  "success_rate": 0.4375,
+  "check_rates": {
+    "lift": 0.75,
+    "hold": 0.75,
+    "release_drop": 0.8125,
+    "released_near_table": 1.0,
+    "gripper_reopened": 1.0,
+    "placed_within_30mm": 0.75,
+    "withdraw_object_still": 0.8125,
+    "withdraw_axis_still": 0.8125,
+    "withdraw_no_finger_contact": 0.625,
+    "carry_two_finger_95": 0.75
+  },
+  "goal": "absolute nominal place location (fixed world target)",
+  "control": "B1 retarget se2",
+  "residual_bounds": {
+    "pos_m": 0.02,
+    "rot_rad": 0.17453292519943295,
+    "width_m": 0.01
+  },
+  "decimation": 20,
+  "obs_noise": true,
+  "wall_time_s": 718.6570785045624,
+  "nominal_source": "rgb",
+  "residual_mean_abs": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ]
+}

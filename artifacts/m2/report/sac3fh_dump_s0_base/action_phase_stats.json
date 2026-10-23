@@ -1,0 +1,160 @@
+{
+ "phases": {
+  "settle": {
+   "steps": 496,
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "rot_abs": 0.0,
+   "width": 0.0,
+   "width_abs": 0.0,
+   "pos_abs": 0.0
+  },
+  "approach_above": {
+   "steps": 960,
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "rot_abs": 0.0,
+   "width": 0.0,
+   "width_abs": 0.0,
+   "pos_abs": 0.0
+  },
+  "descend": {
+   "steps": 960,
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "rot_abs": 0.0,
+   "width": 0.0,
+   "width_abs": 0.0,
+   "pos_abs": 0.0
+  },
+  "close": {
+   "steps": 640,
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "rot_abs": 0.0,
+   "width": 0.0,
+   "width_abs": 0.0,
+   "pos_abs": 0.0
+  },
+  "lift": {
+   "steps": 960,
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "rot_abs": 0.0,
+   "width": 0.0,
+   "width_abs": 0.0,
+   "pos_abs": 0.0
+  },
+  "hold": {
+   "steps": 640,
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "rot_abs": 0.0,
+   "width": 0.0,
+   "width_abs": 0.0,
+   "pos_abs": 0.0
+  },
+  "transport": {
+   "steps": 1760,
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "rot_abs": 0.0,
+   "width": 0.0,
+   "width_abs": 0.0,
+   "pos_abs": 0.0
+  },
+  "lower_place": {
+   "steps": 960,
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "rot_abs": 0.0,
+   "width": 0.0,
+   "width_abs": 0.0,
+   "pos_abs": 0.0
+  },
+  "release": {
+   "steps": 480,
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "rot_abs": 0.0,
+   "width": 0.0,
+   "width_abs": 0.0,
+   "pos_abs": 0.0
+  },
+  "after_release": {
+   "steps": 640,
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "rot_abs": 0.0,
+   "width": 0.0,
+   "width_abs": 0.0,
+   "pos_abs": 0.0
+  },
+  "withdraw": {
+   "steps": 960,
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "rot_abs": 0.0,
+   "width": 0.0,
+   "width_abs": 0.0,
+   "pos_abs": 0.0
+  },
+  "observe_clear": {
+   "steps": 624,
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "rot_abs": 0.0,
+   "width": 0.0,
+   "width_abs": 0.0,
+   "pos_abs": 0.0
+  }
+ },
+ "close_width_mm": [
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0
+ ],
+ "close_dz_mm": [
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0
+ ]
+}

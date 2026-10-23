@@ -1,0 +1,56 @@
+{
+  "case": "can_soup__fh",
+  "perturb": "random",
+  "seed": 0,
+  "num_envs": 16,
+  "ranges": {
+    "xy_radius_m": 0.05,
+    "yaw_deg": 30.0,
+    "mass_scale": [
+      0.5,
+      2.0
+    ],
+    "friction_scale": [
+      0.5,
+      1.2
+    ],
+    "size_scale": [
+      0.9,
+      1.1
+    ]
+  },
+  "sweep_levels": null,
+  "success_rate": 0.6875,
+  "check_rates": {
+    "lift": 1.0,
+    "hold": 1.0,
+    "release_drop": 1.0,
+    "released_near_table": 1.0,
+    "gripper_reopened": 1.0,
+    "placed_within_30mm": 1.0,
+    "withdraw_object_still": 0.875,
+    "withdraw_axis_still": 0.75,
+    "withdraw_no_finger_contact": 0.6875,
+    "carry_two_finger_95": 1.0
+  },
+  "goal": "absolute nominal place location (fixed world target)",
+  "control": "residual policy artifacts/m2/runs/can_soup_fh_sac3_se2/agent_final.pt",
+  "residual_bounds": {
+    "pos_m": 0.02,
+    "rot_rad": 0.17453292519943295,
+    "width_m": 0.01
+  },
+  "decimation": 20,
+  "obs_noise": true,
+  "wall_time_s": 686.9660291671753,
+  "nominal_source": "rgb",
+  "residual_mean_abs": [
+    0.007326983846724033,
+    0.006031785160303116,
+    0.010582349263131618,
+    0.00956704281270504,
+    0.009361770935356617,
+    0.00666836928576231,
+    0.005638847127556801
+  ]
+}
