@@ -199,6 +199,13 @@ class ResidualEnv(VecEnv):
         w[:int(k_lift.min())] = 1.0
         w[k_lift] = torch.linspace(1.0, 0.0, len(k_lift), device=device)
         self.retarget_w = w
+        # se2 rotation weight: 0 while at home (settle), ramps to 1 over approach_above, then the shift ramp. Rotating the
+        # home pose about the object (up to 30 deg at ~0.5 m) would command a jump of the whole arm at the start.
+        wr = w.clone()
+        k_app = (self.phase == ph['approach_above']).nonzero().flatten()
+        wr[:int(k_app.min())] = 0.0
+        wr[k_app] = torch.linspace(0.0, 1.0, len(k_app), device=device)
+        self.retarget_wrot = wr
 
         # ---- per-env state ----
         self.pert = {k: torch.zeros(n, device=device) for k in ('dx', 'dy', 'yaw_deg', 'mass_scale', 'friction_scale')}
@@ -381,8 +388,8 @@ class ResidualEnv(VecEnv):
                 shift = shift + self.retarget_shift * self.retarget_w[kk][:, None]
             if self.retarget == 'se2':
                 # rigid SE(2) re-targeting: rotate the nominal about the vertical axis through the nominal object start
-                # by the estimated yaw (same weight ramp as the shift: full before lift, back to 0 by the end of lift)
-                a_z = self.retarget_yaw * self.retarget_w[kk]
+                # by the estimated yaw (weight 0 at home, 1 from the end of approach_above until lift, back to 0 by its end)
+                a_z = self.retarget_yaw * self.retarget_wrot[kk]
                 qz = quat_from_euler_xyz(torch.zeros_like(a_z), torch.zeros_like(a_z), a_z)
                 c0 = self.init_pose[None, :3]
                 nom_p = quat_apply(qz, nom_p - c0) + c0
