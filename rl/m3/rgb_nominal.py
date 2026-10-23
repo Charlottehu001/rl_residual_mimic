@@ -49,7 +49,7 @@ from scipy.spatial.transform import Rotation, Slerp
 import rl.m1.gt_nominal as G
 
 ROOT = Path('artifacts/m3_rgb')
-GT_NOM = Path('artifacts/m1_b0/nominal_gt')
+GT_NOM = G.OUT   # nominal_gt, or nominal_gt_v14 under NOMINAL_WITHDRAW=retreat (same move window / object USD)
 OUT = Path('artifacts/m3_rgb/nominal_rgb' + ('_v14' if G.WITHDRAW == 'retreat' else ''))
 TRACK_RGB = {'can_soup': ROOT / 'can_soup/track_v2d', 'bottle_bbq': ROOT / 'bottle_bbq/track_v2d',
          'carton_milk': Path('artifacts/sam3d_v1/track_v2d/carton_milk_2075_016')}
@@ -178,7 +178,7 @@ def gt_cam_from_obj(run, run_frame, oid):
 def build(name):
     base = name.split('__')[0]
     gmeta = json.loads((GT_NOM / base / 'meta.json').read_text())
-    oid = G.DEV[base]
+    oid = G.IDS[base]
     mesh, frames, tr, side = load_world(name)
     track_dir = tr['_track_dir']
     start_frame = gmeta['move_start']

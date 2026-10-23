@@ -50,7 +50,8 @@ from hand_tracking_toolkit.hand_models.umetrack_hand_model import UmeTrackHandPo
 TAR = Path('tools/hot3d_data')
 MODELS = Path('artifacts/object_selection_v1/hot3d_models/object_models')
 SCREENS = [Path('artifacts/object_selection_v1/clip_scan/dev_pickplace_screen.json'),
-           Path('artifacts/m1_b0/replacement_screen/screen.json')]   # same screening rule, local clips of replacement objects
+           Path('artifacts/m1_b0/replacement_screen/screen.json'),    # same screening rule, local clips of replacement objects
+           Path('artifacts/object_selection_v1/clip_scan/test_screen.json')]   # M4 held-out objects (scripts/select_test_clips.py)
 OUT = Path('artifacts/m1_b0/nominal_gt')
 # Withdraw rule. 'up' (v1.3): open, then straight up 12 cm, as the accepted top-down baseline.
 # 'retreat' (v1.4, 2026-10-23): back off 10 cm along the gripper approach axis, then up 8 cm -- the usual
@@ -61,6 +62,9 @@ WITHDRAW = os.environ.get('NOMINAL_WITHDRAW', 'up')
 if WITHDRAW == 'retreat':
     OUT = Path(str(OUT) + '_v14')
 DEV = {'can_soup': 10, 'carton_milk': 17, 'bottle_mustard': 13, 'food_vegetables': 21, 'bottle_bbq': 14}
+# M4 held-out objects (test_set_v2.json minus 11, which has no single-hand demo); same build rule, evaluation arm only
+TEST = {'can_tomato_sauce': 12, 'bottle_ranch': 15, 'carton_oj': 18, 'whiteboard_eraser': 29, 'mouse': 31}
+IDS = {**DEV, **TEST}
 
 FPS = 30.0
 DT = 0.0025
@@ -283,7 +287,7 @@ def rest_center_z(mesh, R):
 
 
 def build(name):
-    oid = DEV[name]
+    oid = IDS[name]
     mesh = trimesh.load(MODELS / f'obj_{oid:06d}.glb', force='mesh')
     rejected = {}
     for key, scr in candidates(oid):   # shortest path first; skip hand-overs (charter: no bimanual)
