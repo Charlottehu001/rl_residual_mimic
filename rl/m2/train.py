@@ -28,6 +28,7 @@ parser.add_argument('--reward_scale', type=float, default=1.0)
 parser.add_argument('--schedule', default='adaptive', choices=['adaptive', 'fixed'])
 parser.add_argument('--noise_std', type=float, default=0.2)
 parser.add_argument('--save_interval', type=int, default=25)
+parser.add_argument('--retarget', default=None, choices=[None, 'full', 'bounded'], help='rev.4: residual on top of the B1 rigid re-target base')
 parser.add_argument('--dense_mode', default='abs', choices=['abs', 'delta'], help='rev.3: delta = potential-based shaping of dense terms')
 parser.add_argument('--reward_terms', default=None, help='comma list to keep (diagnostics), default all')
 parser.add_argument('--zero_episode', action='store_true', help='one full episode with zero residual: must reproduce B0')
@@ -57,7 +58,7 @@ TRAIN_CFG = dict(
 def main():
     torch.manual_seed(args.seed)
     env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb='random',
-                      reward_terms=args.reward_terms.split(',') if args.reward_terms else None, reward_scale=args.reward_scale, dense_mode=args.dense_mode)
+                      reward_terms=args.reward_terms.split(',') if args.reward_terms else None, reward_scale=args.reward_scale, dense_mode=args.dense_mode, retarget=args.retarget)
     print(f'env ready: T={env.T} physics steps, {env.max_episode_length} policy steps, obs policy/critic='
           f'{env.get_observations()["policy"].shape[1]}/{env.get_observations()["critic"].shape[1]}', flush=True)
     if args.profile:
@@ -88,7 +89,7 @@ def main():
     log_dir = Path('artifacts/m2/runs') / TRAIN_CFG['run_name']
     log_dir.mkdir(parents=True, exist_ok=True)
     (log_dir / 'train_cfg.json').write_text(json.dumps(dict(TRAIN_CFG, env=env.cfg, num_envs=args.num_envs,
-                                                            iterations=args.iterations), indent=1))
+                                                            iterations=args.iterations, retarget=args.retarget, nominal_root=str(args.nominal_root)), indent=1))
     runner = OnPolicyRunner(env, TRAIN_CFG, log_dir=str(log_dir), device=device)
     # zero-init the action mean so the initial policy is exactly the nominal (residual = 0)
     actor = runner.alg.policy.actor

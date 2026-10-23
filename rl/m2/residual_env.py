@@ -50,6 +50,7 @@ POST = ('release', 'after_release', 'withdraw', 'observe_clear')
 NUM_ACTIONS = 7
 SUCCESS_BONUS = 20.0
 LIFT_BONUS = 5.0         # rev.3: sparse bonus at the end of 'lift' (object off the table in a two-finger grasp)
+WD_FORCE_CAP_N = 1.0     # rev.4: graded withdraw-contact penalty cap
 REACH_SCALE_M = 0.05     # rev.2: 0.02 saturated at 3-5 cm offsets (no gradient)
 ACTION_SMOOTH = 0.5      # applied = 0.5*previous applied + 0.5*tanh(a): first-order low-pass on the residual
 DELTA_GAIN = 5.0         # rev.3 'delta' mode: dense terms become K*(phi_t - phi_{t-1}) (potential-based shaping)
@@ -427,7 +428,10 @@ class ResidualEnv(VecEnv):
             terms['place'] = post.float() * DELTA_GAIN * dphi[:, 2]
             self.prev_phi = phi
             self.phi_valid[:] = True
-        terms['wd_contact'] = -0.5 * (self.is_wd[ph] & (fn[:, GRIPPER_IDX].max(1).values > 0.05)).float()
+        # rev.4: graded withdraw-contact penalty (flag at the acceptance threshold + force magnitude, capped at 1 N) so a
+        # small residual change that reduces a brush produces a graded per-step signal instead of a 0/1 flip.
+        wd_f = fn[:, GRIPPER_IDX].max(1).values
+        terms['wd_contact'] = -self.is_wd[ph].float() * (0.5 * (wd_f > 0.05).float() + torch.clamp(wd_f, max=WD_FORCE_CAP_N) / WD_FORCE_CAP_N)
         terms['action'] = -0.05 * (a * a).sum(1)
         fell = (lp[:, 2] < -0.05) | (carry & (track_err > 0.25))
         terms['fell'] = -2.0 * fell.float()
