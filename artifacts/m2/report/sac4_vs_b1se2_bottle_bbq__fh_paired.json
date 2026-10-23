@@ -1,0 +1,48 @@
+{
+ "a": "B1-se2",
+ "b": "SAC-4",
+ "rows": [
+  [
+   0,
+   "38/64",
+   "38/64"
+  ],
+  [
+   1,
+   "37/64",
+   "50/64"
+  ]
+ ],
+ "pooled": {
+  "a": [
+   75,
+   128
+  ],
+  "b": [
+   88,
+   128
+  ]
+ },
+ "paired": {
+  "both": 55,
+  "a_only": 20,
+  "b_only": 33,
+  "neither": 20
+ },
+ "first_fail": {
+  "a": {
+   "placed_within_30mm": 42,
+   "none": 75,
+   "withdraw_object_still": 6,
+   "hold": 4,
+   "lift": 1
+  },
+  "b": {
+   "none": 88,
+   "placed_within_30mm": 29,
+   "hold": 6,
+   "withdraw_object_still": 4,
+   "withdraw_no_finger_contact": 1
+  }
+ }
+}

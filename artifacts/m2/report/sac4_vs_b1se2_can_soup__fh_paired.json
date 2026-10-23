@@ -1,0 +1,52 @@
+{
+ "a": "B1-se2",
+ "b": "SAC-4",
+ "rows": [
+  [
+   0,
+   "41/64",
+   "57/64"
+  ],
+  [
+   1,
+   "42/64",
+   "56/64"
+  ]
+ ],
+ "pooled": {
+  "a": [
+   83,
+   128
+  ],
+  "b": [
+   113,
+   128
+  ]
+ },
+ "paired": {
+  "both": 73,
+  "a_only": 10,
+  "b_only": 40,
+  "neither": 5
+ },
+ "first_fail": {
+  "a": {
+   "none": 83,
+   "lift": 36,
+   "withdraw_object_still": 2,
+   "hold": 1,
+   "withdraw_axis_still": 3,
+   "withdraw_no_finger_contact": 2,
+   "placed_within_30mm": 1
+  },
+  "b": {
+   "lift": 8,
+   "none": 113,
+   "withdraw_axis_still": 1,
+   "withdraw_no_finger_contact": 1,
+   "hold": 1,
+   "withdraw_object_still": 3,
+   "placed_within_30mm": 1
+  }
+ }
+}
