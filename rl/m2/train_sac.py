@@ -27,9 +27,10 @@ parser.add_argument('--batch_size', type=int, default=4096)
 parser.add_argument('--gradient_steps', type=int, default=16)
 parser.add_argument('--memory_size', type=int, default=1500, help='per env')
 parser.add_argument('--learning_starts', type=int, default=20)
-parser.add_argument('--alpha', type=float, default=0.01, help='fixed entropy coefficient (learn_entropy off)')
-parser.add_argument('--init_std', type=float, default=0.2)
-parser.add_argument('--max_std', type=float, default=0.4)
+parser.add_argument('--alpha', type=float, default=0.0, help='fixed entropy coefficient (learn_entropy off); SAC-2 showed std climbing to the cap with 0.01')
+parser.add_argument('--init_std', type=float, default=0.1)
+parser.add_argument('--max_std', type=float, default=0.15)
+parser.add_argument('--min_std', type=float, default=0.05)
 parser.add_argument('--checkpoint_interval', type=int, default=500)
 args, remaining = parser.parse_known_args()
 sys.argv = [sys.argv[0], *remaining]
@@ -62,7 +63,7 @@ def main():
     log_dir.mkdir(parents=True, exist_ok=True)
     (log_dir / 'train_cfg.json').write_text(json.dumps(dict(algo='SAC(skrl)', env=env.cfg,
                                                             args={k: str(v) for k, v in vars(args).items()}), indent=1))
-    models = dict(policy=Policy(wenv.observation_space, wenv.action_space, device, args.init_std, args.max_std))
+    models = dict(policy=Policy(wenv.observation_space, wenv.action_space, device, args.init_std, args.max_std, args.min_std))
     for k in ('critic_1', 'critic_2', 'target_critic_1', 'target_critic_2'):
         models[k] = Critic(wenv.observation_space, wenv.state_space, wenv.action_space, device)
     memory = RandomMemory(memory_size=args.memory_size, num_envs=env.num_envs, device=device)
