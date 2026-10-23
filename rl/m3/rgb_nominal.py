@@ -50,7 +50,7 @@ import rl.m1.gt_nominal as G
 
 ROOT = Path('artifacts/m3_rgb')
 GT_NOM = Path('artifacts/m1_b0/nominal_gt')
-OUT = Path('artifacts/m3_rgb/nominal_rgb')
+OUT = Path('artifacts/m3_rgb/nominal_rgb' + ('_v14' if G.WITHDRAW == 'retreat' else ''))
 TRACK_RGB = {'can_soup': ROOT / 'can_soup/track_v2d', 'bottle_bbq': ROOT / 'bottle_bbq/track_v2d',
          'carton_milk': Path('artifacts/sam3d_v1/track_v2d/carton_milk_2075_016')}
 TIP_NEAR_RGB = 0.030
@@ -247,7 +247,7 @@ def build(name):
     T_lift = T_grasp.copy(); T_lift[2, 3] += G.CARRY_H
     T_home = G.Tm(Rotation.from_quat([*G.HOME_TCP[4:], G.HOME_TCP[3]]).as_matrix(), G.HOME_TCP[:3])
     T_place = G.Tm(R1, place) @ Gm
-    T_out = T_place.copy(); T_out[2, 3] += 0.12
+    T_back, T_out = G.withdraw_poses(T_place)
     demo_dur = (win[-1] - win[0]) / G.FPS
     tr_dur = max(demo_dur, 3.0)
     n_tr = int(round(tr_dur / G.DT))
@@ -264,7 +264,7 @@ def build(name):
         lower_place=G.segment(carry[-1], T_place, DUR['lower_place']),
         release=np.repeat(T_place[None], int(round(DUR['release'] / G.DT)), 0),
         after_release=np.repeat(T_place[None], int(round(DUR['after_release'] / G.DT)), 0),
-        withdraw=G.segment(T_place, T_out, DUR['withdraw']),
+        withdraw=G.withdraw_segment(T_place, T_back, T_out),
         observe_clear=np.repeat(T_out[None], int(round(DUR['observe_clear'] / G.DT)), 0))
     Ts, phase, width = [], [], []
     for i, ph in enumerate(G.PHASES):
@@ -299,7 +299,7 @@ def build(name):
     shutil.copy(GT_NOM / base / 'object.usda', out / 'object.usda')
     meta = dict(gmeta)
     meta.update(
-        case_id=name, nominal_source='rgb' + ('_oracle_size' if VARIANT else ''), oracle_perception_arm=False,
+        case_id=name, nominal_source='rgb' + ('_oracle_size' if VARIANT else ''), oracle_perception_arm=False, withdraw_rule=G.WITHDRAW,
         gt_used=['GT object motion: clip selection and input frame (charter v2.0 sec.6c)',
                  'HOT3D CAD + GT object pose at the reference frame: simulated "real" object and its rotation relative to the '
                  'RGB mesh (evaluation world only, not used by the plan)'] + (['GT CAD size for the tracked mesh scale (diagnostic arm)'] if VARIANT else []),

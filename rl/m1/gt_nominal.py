@@ -30,6 +30,7 @@ usage (isaaclab env):
 """
 import hashlib
 import json
+import os
 import sys
 import tarfile
 from pathlib import Path
@@ -51,6 +52,14 @@ MODELS = Path('artifacts/object_selection_v1/hot3d_models/object_models')
 SCREENS = [Path('artifacts/object_selection_v1/clip_scan/dev_pickplace_screen.json'),
            Path('artifacts/m1_b0/replacement_screen/screen.json')]   # same screening rule, local clips of replacement objects
 OUT = Path('artifacts/m1_b0/nominal_gt')
+# Withdraw rule. 'up' (v1.3): open, then straight up 12 cm, as the accepted top-down baseline.
+# 'retreat' (v1.4, 2026-10-23): back off 10 cm along the gripper approach axis, then up 8 cm -- the usual
+# retreat-the-way-you-came rule; with side grasps (approach ~90 deg from vertical) 'up' slides the open fingers along
+# the object and every remaining B1 failure on can_soup was withdraw contact. Selected by env NOMINAL_WITHDRAW;
+# 'retreat' writes to <OUT>_v14 so v1.3 nominals in use stay untouched.
+WITHDRAW = os.environ.get('NOMINAL_WITHDRAW', 'up')
+if WITHDRAW == 'retreat':
+    OUT = Path(str(OUT) + '_v14')
 DEV = {'can_soup': 10, 'carton_milk': 17, 'bottle_mustard': 13, 'food_vegetables': 21, 'bottle_bbq': 14}
 
 FPS = 30.0
@@ -234,6 +243,24 @@ def smooth(s):
     return s * s * s * (10 - 15 * s + 6 * s * s)   # min-jerk position profile
 
 
+def withdraw_poses(T_place):
+    """(intermediate, final) TCP poses of the withdraw phase; pads stay open."""
+    if WITHDRAW == 'up':
+        T_out = T_place.copy(); T_out[2, 3] += 0.12
+        return None, T_out
+    T_back = T_place.copy(); T_back[:3, 3] -= 0.10 * T_place[:3, 2]
+    T_out = T_back.copy(); T_out[2, 3] += 0.08
+    return T_back, T_out
+
+
+def withdraw_segment(T_place, T_back, T_out):
+    """Same total duration (DUR['withdraw']) for both rules, so phase lengths do not change."""
+    if T_back is None:
+        return segment(T_place, T_out, DUR['withdraw'])
+    n = int(round(DUR['withdraw'] / DT)); h = n // 2
+    return np.concatenate([segment(T_place, T_back, h * DT), segment(T_back, T_out, (n - h) * DT)])
+
+
 def segment(T0, T1, dur):
     n = int(round(dur / DT))
     s = smooth(np.arange(1, n + 1) / n)
@@ -340,8 +367,7 @@ def build(name):
     T_lift[2, 3] += CARRY_H
     T_home = Tm(Rotation.from_quat([*HOME_TCP[4:], HOME_TCP[3]]).as_matrix(), HOME_TCP[:3])
     T_place = Tm(R1, place) @ G
-    T_out = T_place.copy()
-    T_out[2, 3] += 0.12            # withdraw straight up (as the accepted baseline), pads stay open
+    T_back, T_out = withdraw_poses(T_place)
 
     # transport: demo timing resampled to DT, duration max(demo, 3 s)
     demo_dur = (b - a) / FPS
@@ -363,7 +389,7 @@ def build(name):
         lower_place=segment(carry[-1], T_place, DUR['lower_place']),
         release=np.repeat(T_place[None], int(round(DUR['release'] / DT)), 0),
         after_release=np.repeat(T_place[None], int(round(DUR['after_release'] / DT)), 0),
-        withdraw=segment(T_place, T_out, DUR['withdraw']),
+        withdraw=withdraw_segment(T_place, T_back, T_out),
         observe_clear=np.repeat(T_out[None], int(round(DUR['observe_clear'] / DT)), 0),
     )
     Ts, phase, width = [], [], []
@@ -392,7 +418,7 @@ def build(name):
         case_id=name, nominal_source='gt', oracle_perception_arm=True,
         gt_used=['HOT3D object CAD mesh', 'HOT3D object 6D trajectory', 'HOT3D UmeTrack hand pose', 'Aria RGB camera pose (view yaw)'],
         clip_key=key, rejected_clips=rejected, run=scr['run'], move_start=a, move_end=b, active_hand=scr['active_hand'],
-        phases=PHASES, physics_dt=DT, steps=len(tcp),
+        phases=PHASES, physics_dt=DT, steps=len(tcp), withdraw_rule=WITHDRAW,
         gripper=dict(stiffness=17.0, damping=1.0, effort_limit=6.0), solver_iterations=64,
         robot_filtered_pairs=json.loads(Path('artifacts/m1_b0/nominal/D01/meta.json').read_text())['robot_filtered_pairs'],
         object=dict(usda='object.usda', initial_pose_world=init_pose, mass_kg=MASS_KG, static_friction=0.9,
