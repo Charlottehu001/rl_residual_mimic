@@ -77,6 +77,7 @@ VARIANT = ''   # '' (RGB arm) or '_oracle' (GT-size diagnostic)
 def load_world(name):
     d = ROOT / name
     TRACK = {k: Path(str(v) + VARIANT) if VARIANT else v for k, v in TRACK_RGB.items()}
+    TRACK.setdefault(name, d / f'track_v2d{VARIANT}')   # other cases, e.g. dev explorations named <object>__<tag>
     if VARIANT and name == 'carton_milk':
         TRACK['carton_milk'] = ROOT / 'carton_milk/track_v2d_oracle'
     tr = json.load(open(TRACK[name] / 'track.json'))
@@ -175,8 +176,9 @@ def gt_cam_from_obj(run, run_frame, oid):
 
 
 def build(name):
-    gmeta = json.loads((GT_NOM / name / 'meta.json').read_text())
-    oid = G.DEV[name]
+    base = name.split('__')[0]
+    gmeta = json.loads((GT_NOM / base / 'meta.json').read_text())
+    oid = G.DEV[base]
     mesh, frames, tr, side = load_world(name)
     track_dir = tr['_track_dir']
     start_frame = gmeta['move_start']
@@ -294,7 +296,7 @@ def build(name):
     out.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out / 'nominal.npz', time_s=np.arange(len(tcp)) * G.DT, phase_id=np.array(phase, np.int16),
                         tcp_command_base=tcp.astype(np.float32), gripper_width_m=np.array(width, np.float32))
-    shutil.copy(GT_NOM / name / 'object.usda', out / 'object.usda')
+    shutil.copy(GT_NOM / base / 'object.usda', out / 'object.usda')
     meta = dict(gmeta)
     meta.update(
         case_id=name, nominal_source='rgb' + ('_oracle_size' if VARIANT else ''), oracle_perception_arm=False,

@@ -20,7 +20,9 @@ CASES = ['can_soup', 'carton_milk', 'bottle_bbq']
 LABEL = dict(can_soup='罐头 10', carton_milk='牛奶盒 17', bottle_bbq='BBQ 瓶 14')
 ARMS = [('GT 名义（理想感知）', Path('artifacts/m1_b0/runs_gt'), '#2a78d6'),
         ('RGB 名义（两条感知线）', Path('artifacts/m3_rgb/runs_rgb'), '#eb6834'),
-        ('RGB 名义 + GT 尺寸（诊断）', Path('artifacts/m3_rgb/runs_rgb_oracle'), '#1baf7a')]
+        ('RGB 名义 + GT 尺寸（诊断）', Path('artifacts/m3_rgb/runs_rgb_oracle'), '#1baf7a'),
+        ('RGB 名义·无遮挡输入帧（探索）', Path('artifacts/m3_rgb/runs_rgb'), '#8a5cd1')]
+SUFFIX = {'RGB 名义·无遮挡输入帧（探索）': '__unocc'}   # can_soup: the rule picks the same input frame -> same runs as the RGB arm
 FONT = glob.glob('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc')[0]
 fm.fontManager.addfont(FONT); plt.rcParams['font.family'] = fm.FontProperties(fname=FONT).get_name()
 OUT = Path('artifacts/m3_rgb/report')
@@ -33,7 +35,10 @@ def wilson(k, n, z=1.96):
     return (c - h, c + h)
 
 
-def rows(root, case, kind):
+def rows(root, case, kind, suffix=''):
+    if suffix and not list(root.glob(f'{case}{suffix}_*')):
+        suffix = ''
+    case = case + suffix
     pats = [f'{case}_none16'] if kind == 'none' else [f'{case}_random_s{s}' for s in range(4)]
     out = []
     for p in pats:
@@ -56,7 +61,7 @@ def main():
         for c in CASES:
             d = {}
             for kind in ('none', 'random'):
-                rr = rows(root, c, kind)
+                rr = rows(root, c, kind, SUFFIX.get(name, ''))
                 k = sum(bool(r['success']) for r in rr)
                 fails = {}
                 for r in rr:
@@ -86,7 +91,7 @@ def main():
             lo = [100 * table[name][c][kind]['wilson95'][0] if table[name][c][kind]['n'] else np.nan for c in CASES]
             hi = [100 * table[name][c][kind]['wilson95'][1] if table[name][c][kind]['n'] else np.nan for c in CASES]
             err = np.array([np.array(v) - np.array(lo), np.array(hi) - np.array(v)])
-            a.bar(x + (i - 1) * w, v, w * .92, color=col, label=name, yerr=err if kind == 'random' else None, capsize=3)
+            a.bar(x + (i - (len(ARMS) - 1) / 2) * w, v, w * .92, color=col, label=name, yerr=err if kind == 'random' else None, capsize=3)
     ax[0].set_title('无扰动（16 环境）', fontsize=10); ax[1].set_title('随机扰动（256 次，误差线 = 95% 区间）', fontsize=10)
     for a in ax:
         a.set_xticks(x, [LABEL[c] for c in CASES]); a.set_ylim(0, 105); a.set_ylabel('开环成功率 %'); a.grid(axis='y', alpha=.25)
