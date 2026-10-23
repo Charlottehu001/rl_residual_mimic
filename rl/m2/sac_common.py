@@ -107,6 +107,8 @@ def load_sac_policy(checkpoint, env, device):
     pol.eval()
 
     def act(obs):
+        if not torch.is_tensor(obs):               # rsl_rl-style observation dict / TensorDict
+            obs = obs['policy']
         with torch.no_grad():
             mean, _ = pol.compute({"observations": scaler(obs, train=False)})
         return mean
