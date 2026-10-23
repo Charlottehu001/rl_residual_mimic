@@ -57,7 +57,7 @@ DELTA_GAIN = 5.0         # rev.3 'delta' mode: dense terms become K*(phi_t - phi
 
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
-                 obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs'):
+                 obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs', stagger=True):
         self.case_dir = Path(case_dir)
         self.meta = meta = json.loads((self.case_dir / 'meta.json').read_text())
         nom = np.load(self.case_dir / 'nominal.npz')
@@ -71,7 +71,7 @@ class ResidualEnv(VecEnv):
         self.video = video
         self.cfg = dict(case=meta['case_id'], residual=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M, smooth=ACTION_SMOOTH),
                         dense_mode=dense_mode, delta_gain=DELTA_GAIN,
-                        decimation=DECIMATION, obs_noise=OBS_NOISE if obs_noise else None)
+                        decimation=DECIMATION, stagger=stagger, obs_noise=OBS_NOISE if obs_noise else None)
         dt = self.dt = meta['physics_dt']
         self.gen = np.random.default_rng(seed)
         self.fixed_pert = fixed_pert
@@ -81,6 +81,7 @@ class ResidualEnv(VecEnv):
         # place kept nominal so the fixed world target is still aimed at). 'bounded' clips the shift to the residual box.
         self.retarget = retarget          # None | 'full' | 'bounded'
         self.dense_mode = dense_mode      # 'abs' | 'delta' (rev.3 potential-based shaping)
+        self.stagger = stagger            # rev.3: desynchronise envs at the first reset (negative k = idle at cmd[0])
         self.reward_terms = reward_terms  # diagnostics only: keep a subset of reward terms
         self.reward_scale = reward_scale
         self.retarget_shift = None
@@ -297,6 +298,11 @@ class ResidualEnv(VecEnv):
 
     def reset(self):
         self.reset_idx(torch.arange(self.num_envs, device=self.device))
+        if self.stagger:
+            # Without this every env runs the T-step nominal in lockstep, so each PPO rollout (64 policy steps) covers
+            # a single ~10% slice of the episode and the critic/actor only ever see one phase per iteration.
+            g = torch.Generator(device='cpu').manual_seed(self.seed + 12345)
+            self.k = -torch.randint(0, self.T, (self.num_envs,), generator=g).to(self.device)
         self.scene.write_data_to_sim()
         self.sim.step(render=False)
         self.scene.update(self.dt)
@@ -305,8 +311,8 @@ class ResidualEnv(VecEnv):
     # ------------------------------------------------------------------ observations
     def get_observations(self):
         n, dev = self.num_envs, self.device
-        kk = torch.clamp(self.k, max=self.T - 1)
-        k_ahead = torch.clamp(self.k + DECIMATION * 10, max=self.T - 1)
+        kk = torch.clamp(self.k, 0, self.T - 1)
+        k_ahead = torch.clamp(self.k + DECIMATION * 10, 0, self.T - 1)
         lp, lq, bottom = self._obj_state()
         hpos_b, hquat_b, tp, tq = self._tcp_actual()
         # noisy object pose estimate (actor): per-episode bias + per-step jitter in position and yaw
@@ -320,7 +326,7 @@ class ResidualEnv(VecEnv):
         qd = self.robot.data.joint_vel[:, self.arm_ids]
         grip = self.robot.data.joint_pos[:, self.grip_id]
         phase_1h = torch.nn.functional.one_hot(self.phase[kk], len(self.names)).float()
-        tfrac = (self.k.float() / self.T)[:, None]
+        tfrac = (kk.float() / self.T)[:, None]
         nom_now = self.cmd[kk]
         nom_ahead = self.cmd[k_ahead]
         obj_in_tcp_p, obj_in_tcp_q = subtract_frame_transforms(tp, tq, est_p, est_q)
@@ -358,7 +364,7 @@ class ResidualEnv(VecEnv):
         rew = torch.zeros(n, device=dev)
         terms = {}
         for i in range(DECIMATION):
-            kk = torch.clamp(self.k, max=self.T - 1)
+            kk = torch.clamp(self.k, 0, self.T - 1)
             nom = self.cmd[kk]
             shift = d_pos
             if self.retarget:
@@ -383,7 +389,7 @@ class ResidualEnv(VecEnv):
         self.episode_length_buf += 1
         self.prev_action = a
         # ---- reward (policy rate) ----
-        kk = torch.clamp(self.k - 1, max=self.T - 1)
+        kk = torch.clamp(self.k - 1, 0, self.T - 1)
         ph = self.phase[kk]
         lp, lq, bottom = self._obj_state()
         _, _, tp, tq = self._tcp_actual()

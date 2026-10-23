@@ -49,7 +49,7 @@ def main():
     pert = sample_perturbations(args.num_envs, args.perturb, args.seed, size_rand)   # same seed/protocol as b0_eval
     env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb=args.perturb,
                       video=args.video, residual=args.checkpoint is not None, obs_noise=not args.no_obs_noise,
-                      fixed_pert=pert, early_term=False, retarget=args.retarget)
+                      fixed_pert=pert, early_term=False, retarget=args.retarget, stagger=False)
     policy = None
     if args.checkpoint:
         from rsl_rl.runners import OnPolicyRunner
