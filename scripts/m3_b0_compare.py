@@ -91,7 +91,7 @@ def main():
     for a in ax:
         a.set_xticks(x, [LABEL[c] for c in CASES]); a.set_ylim(0, 105); a.set_ylabel('开环成功率 %'); a.grid(axis='y', alpha=.25)
         a.spines[['top', 'right']].set_visible(False)
-    ax[0].legend(frameon=False, fontsize=8)
+    ax[1].legend(frameon=False, fontsize=8, loc='upper right')
     fig.suptitle('B0 开环回放：GT 名义 vs RGB 名义（同一物理、同一扰动、同一判据）', x=.01, ha='left', fontsize=11)
     fig.tight_layout(); fig.savefig(OUT / 'b0_gt_vs_rgb.png')
     print('\n'.join(md))
