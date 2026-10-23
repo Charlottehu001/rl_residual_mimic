@@ -23,6 +23,7 @@ parser.add_argument('--nominal_root', type=Path, default=Path('artifacts/m1_b0/n
 parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--video', action='store_true')
 parser.add_argument('--no_obs_noise', action='store_true')
+parser.add_argument('--sac_checkpoint', default=None, help='skrl SAC checkpoint (rl.m2.train_sac) instead of --checkpoint')
 parser.add_argument('--retarget', default=None, choices=[None, 'full', 'bounded', 'se2'], help='B1 baseline instead of a policy')
 args, remaining = parser.parse_known_args()
 if args.video and '--enable_cameras' not in remaining:
@@ -48,10 +49,13 @@ def main():
     size_rand = bool(meta['object'].get('size_randomization'))
     pert = sample_perturbations(args.num_envs, args.perturb, args.seed, size_rand)   # same seed/protocol as b0_eval
     env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb=args.perturb,
-                      video=args.video, residual=args.checkpoint is not None, obs_noise=not args.no_obs_noise,
+                      video=args.video, residual=(args.checkpoint or args.sac_checkpoint) is not None, obs_noise=not args.no_obs_noise,
                       fixed_pert=pert, early_term=False, retarget=args.retarget, stagger=False)
     policy = None
-    if args.checkpoint:
+    if args.sac_checkpoint:
+        from rl.m2.sac_common import load_sac_policy
+        policy = load_sac_policy(args.sac_checkpoint, env, device)
+    elif args.checkpoint:
         from rsl_rl.runners import OnPolicyRunner
         cfg = json.loads((Path(args.checkpoint).parent / 'train_cfg.json').read_text())
         runner = OnPolicyRunner(env, cfg, log_dir=None, device=device)
@@ -108,7 +112,7 @@ def main():
                    sweep_levels=SWEEPS.get(args.perturb), success_rate=float(success.float().mean()),
                    check_rates={k: float(v.float().mean()) for k, v in checks.items()},
                                       goal='absolute nominal place location (fixed world target)',
-                   control=('residual policy ' + args.checkpoint) if args.checkpoint else (f'B1 retarget {args.retarget}' if args.retarget else 'zero residual (B0 path)'),
+                   control=('residual policy ' + (args.checkpoint or args.sac_checkpoint)) if (args.checkpoint or args.sac_checkpoint) else (f'B1 retarget {args.retarget}' if args.retarget else 'zero residual (B0 path)'),
                    residual_bounds=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M), decimation=DECIMATION,
                    obs_noise=not args.no_obs_noise, wall_time_s=time.time() - t0, nominal_source=meta.get('nominal_source'),
                    residual_mean_abs=(act_abs.mean(0) / steps).cpu().tolist())
