@@ -1,0 +1,53 @@
+{
+ "a": "B1-se2",
+ "b": "SAC-2e",
+ "rows": [
+  [
+   0,
+   "55/64",
+   "59/64"
+  ],
+  [
+   1,
+   "55/64",
+   "56/64"
+  ],
+  [
+   2,
+   "54/64",
+   "61/64"
+  ],
+  [
+   3,
+   "51/64",
+   "57/64"
+  ]
+ ],
+ "pooled": {
+  "a": [
+   215,
+   256
+  ],
+  "b": [
+   233,
+   256
+  ]
+ },
+ "paired": {
+  "both": 196,
+  "a_only": 19,
+  "b_only": 37,
+  "neither": 4
+ },
+ "first_fail": {
+  "a": {
+   "withdraw_no_finger_contact": 40,
+   "none": 215,
+   "withdraw_axis_still": 1
+  },
+  "b": {
+   "none": 233,
+   "withdraw_no_finger_contact": 23
+  }
+ }
+}
