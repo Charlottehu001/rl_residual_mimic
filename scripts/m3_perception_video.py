@@ -18,20 +18,22 @@ FFMPEG = '/home/jiajia/miniconda3/envs/isaaclab/lib/python3.11/site-packages/ima
 
 
 def render(case):
-    tr = json.load(open(TRACK[case] / 'track.json'))
+    track = TRACK.get(case, R / case / 'track_v2d'); frames = FRAMES.get(case, R / case / 'frames')
+    nom = next(d for d in (R / 'nominal_rgb' / case, R / 'nominal_rgb_v14' / case) if (d / 'plan.json').exists())
+    tr = json.load(open(track / 'track.json'))
     off = json.load(open(R / case / 'local/offset.json'))['run_offset'] if (R / case / 'local/offset.json').exists() else 0
     poses = {p['frame'] + off: p for p in tr['poses'] if 'R_cam_from_obj' in p}
-    K = np.array(tr['intrinsics']); V = np.load(TRACK[case] / 'object_mesh_metric.npz')['vertices'][::40]
+    K = np.array(tr['intrinsics']); V = np.load(track / 'object_mesh_metric.npz')['vertices'][::40]
     h = np.load(R / case / 'hands/hands.npz'); hidx = {int(f): i for i, f in enumerate(h['frames'])}
-    plan = json.load(open(R / 'nominal_rgb' / case / 'plan.json')); win = plan['carry_frames']
+    plan = json.load(open(nom / 'plan.json')); win = plan['carry_frames']
     proj = lambda X: (X[:, :2] / X[:, 2:] * K[0, 0] + K[:2, 2]).astype(int)
-    out = R / 'nominal_rgb' / case / 'perception.mp4'
+    out = nom / 'perception.mp4'
     W = 700
     p = subprocess.Popen([FFMPEG, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{W}', '-r', '15',
                           '-i', '-', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', str(out)], stdin=subprocess.PIPE)
     sheet = []
     for f in sorted(poses):
-        im = cv2.imread(str(FRAMES[case] / f'{f:06d}.png'))
+        im = cv2.imread(str(frames / f'{f:06d}.png'))
         q = poses[f]
         Vc = V @ np.array(q['R_cam_from_obj']).T + np.array(q['t_cam_from_obj_m'])
         for x, y in proj(Vc):
@@ -45,12 +47,12 @@ def render(case):
         tag = 'carry' if win[0] <= f <= win[-1] else ''
         im = cv2.resize(im, (W, W))
         cv2.putText(im, f'{case}  frame {f}  {tag}', (12, 30), cv2.FONT_HERSHEY_SIMPLEX, .8, (255, 255, 255), 2)
-        cv2.putText(im, 'cyan: SAM3D mesh (tracked)  magenta: HaWoR hand', (12, W - 16), cv2.FONT_HERSHEY_SIMPLEX, .6, (255, 255, 255), 2)
+        cv2.putText(im, ('cyan: ForeHOI' if case.endswith('__fh') else 'cyan: SAM3D') + ' mesh (tracked)  magenta: HaWoR hand', (12, W - 16), cv2.FONT_HERSHEY_SIMPLEX, .6, (255, 255, 255), 2)
         p.stdin.write(im.tobytes())
         if f in (win[0], win[len(win) // 2], win[-1]):
             sheet.append(cv2.resize(im, (420, 420)))
     p.stdin.close(); p.wait()
-    cv2.imwrite(str(R / 'nominal_rgb' / case / 'perception_sheet.jpg'), np.hstack(sheet))
+    cv2.imwrite(str(nom / 'perception_sheet.jpg'), np.hstack(sheet))
     print(out)
 
 
