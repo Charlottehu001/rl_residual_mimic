@@ -23,7 +23,7 @@ class Policy(GaussianMixin, Model):
 
     def __init__(self, observation_space, action_space, device, init_std=0.1, max_std=0.15, min_std=0.05):
         Model.__init__(self, observation_space=observation_space, action_space=action_space, device=device)
-        GaussianMixin.__init__(self, clip_actions=False, clip_log_std=True, min_log_std=float(np.log(min_std)), max_log_std=float(np.log(max_std)))
+        GaussianMixin.__init__(self, clip_actions=True, clip_log_std=True, min_log_std=float(np.log(min_std)), max_log_std=float(np.log(max_std)))
         self.net = _mlp(self.num_observations, self.num_actions)
         nn.init.zeros_(self.net[-1].weight)
         nn.init.zeros_(self.net[-1].bias)
@@ -53,7 +53,8 @@ class ResidualSkrlWrapper(Wrapper):
         obs = env.get_observations()
         self._obs_space = gymnasium.spaces.Box(-np.inf, np.inf, (obs['policy'].shape[1],), np.float32)
         self._state_space = gymnasium.spaces.Box(-np.inf, np.inf, (obs['critic'].shape[1],), np.float32)
-        self._act_space = gymnasium.spaces.Box(-3.0, 3.0, (env.num_actions,), np.float32)   # env applies tanh
+        # pre-tanh residual box: tanh(2) = 0.96 of the residual range; bounded so Q is never queried on extrapolated actions
+        self._act_space = gymnasium.spaces.Box(-2.0, 2.0, (env.num_actions,), np.float32)
         self._states = obs['critic']
         self._observations = obs['policy']
         self._reset_once = True
@@ -111,5 +112,5 @@ def load_sac_policy(checkpoint, env, device):
             obs = obs['policy']
         with torch.no_grad():
             mean, _ = pol.compute({"observations": scaler(obs, train=False)})
-        return mean
+        return mean.clamp(-2.0, 2.0)
     return act

@@ -22,7 +22,8 @@ parser.add_argument('--reward_terms', default=None)
 parser.add_argument('--reward_scale', type=float, default=1.0)
 parser.add_argument('--dense_mode', default='delta', choices=['abs', 'delta'])
 parser.add_argument('--gamma', type=float, default=0.95)
-parser.add_argument('--lr', type=float, default=3e-4)
+parser.add_argument('--lr', type=float, default=3e-4, help='critic learning rate')
+parser.add_argument('--actor_lr', type=float, default=3e-5, help='actor learning rate (SAC-2c: Q diverged when the actor outran the critic)')
 parser.add_argument('--batch_size', type=int, default=4096)
 parser.add_argument('--gradient_steps', type=int, default=16)
 parser.add_argument('--memory_size', type=int, default=1500, help='per env')
@@ -68,7 +69,7 @@ def main():
         models[k] = Critic(wenv.observation_space, wenv.state_space, wenv.action_space, device)
     memory = RandomMemory(memory_size=args.memory_size, num_envs=env.num_envs, device=device)
     cfg = SAC_CFG(gradient_steps=args.gradient_steps, batch_size=args.batch_size, discount_factor=args.gamma, polyak=0.005,
-                  learning_rate=args.lr, random_timesteps=0, learning_starts=args.learning_starts, grad_norm_clip=1.0,
+                  learning_rate=(args.actor_lr, args.lr, args.lr), random_timesteps=0, learning_starts=args.learning_starts, grad_norm_clip=1.0,
                   learn_entropy=False, initial_entropy_value=args.alpha,
                   observation_preprocessor=RunningStandardScaler, observation_preprocessor_kwargs=dict(size=wenv.observation_space, device=device),
                   state_preprocessor=RunningStandardScaler, state_preprocessor_kwargs=dict(size=wenv.state_space, device=device),
