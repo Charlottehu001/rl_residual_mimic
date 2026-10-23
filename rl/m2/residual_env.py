@@ -477,6 +477,9 @@ class ResidualEnv(VecEnv):
             self.err_close_acc += reach_err[close_end].tolist()
             self.err_close_acc = self.err_close_acc[-512:]
             self.sticky['/metric/err_at_close_mm'] = 1000 * float(np.mean(self.err_close_acc))
+        wd_mask = self.is_wd[ph]
+        log['/metric/wd_pen_per_wd_step'] = _m(wd_mask, terms['wd_contact'])      # penalty averaged over withdraw-phase steps only
+        log['/metric/wd_contact_frac'] = _m(wd_mask, (wd_f > 0.05).float())      # fraction of withdraw-phase steps with finger contact
         if 'mimic' in terms:
             log['/metric/mimic_pre'] = _m(pre, terms['mimic'])          # per-env value, not diluted by the phase mix
         log['/residual/pos_mean_abs'] = float(a[:, :3].abs().mean())
@@ -486,6 +489,8 @@ class ResidualEnv(VecEnv):
         if timeout.any():
             ids = timeout.nonzero(as_tuple=False).flatten()
             checks = self._final_checks(ids)
+            self.sticky['/metric/wd_force_max_N'] = float(self.wd_force_max[ids].mean())
+            self.sticky['/metric/wd_fail_rate'] = 1.0 - float(checks['withdraw_no_finger_contact'].float().mean())
             succ = torch.stack(list(checks.values())).all(0)
             rew[ids] += SUCCESS_BONUS * self.reward_scale * succ.float()
             self.last_checks = {k_: v for k_, v in checks.items()}
