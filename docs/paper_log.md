@@ -347,3 +347,18 @@ RGB 名义 v1.4 + B1-se2，种子 0–1（每格 128 次，同一扰动、同一
   - 跟踪轮廓 IoU：BBQ 上 SAM 3D 0.77 > ForeHOI 0.62，但 SAM 3D 0/128。单目下尺寸和深度可互换，IoU 对尺寸不敏感。
   - 人手张开距离：三物体都在 63–75 mm（含手指厚度），与两种规划夹宽都不对应。
 - 规则自此冻结，M4 留出物体用 ForeHOI 物体线。
+
+## 2026-10-23 M4 协议（在看任何留出物体的感知/仿真结果之前写定）
+
+- 物体与片段：12 tomato sauce 罐 2964–2966、15 ranch 瓶 2186–2188、18 橙汁盒 2230–2232、29 白板擦 2812–2814、31 鼠标 3346–3348
+  （`clip_scan/test_choice.json`，只用 GT 物体运动选片）。
+- 输入帧 = 选片给出的 move_start（与开发物体相同）；处理窗口 = [move_start − 30, move_end + 60]，截到片段范围内。
+  （开发物体的窗口是按片段边界手选的，这里改成写死的公式。）
+- 文字提示：由 HOT3D 物体名（数据集元数据，不含几何）写成 `a <名称>.`，即
+  `a tomato sauce can.` / `a ranch bottle.` / `an orange juice carton.` / `a whiteboard eraser.` / `a computer mouse.`。
+- 链路全部用冻结版本：`rl/m3/run_case.sh`（去畸变 → 检测 + SAM 掩码 `--no-border` → SAM 3D 种子 42 → 手尺 v2 → SAM2 → 跟踪 v2d → HaWoR → 相机 v1.1）
+  → ForeHOI（`perception/forehoi_inputs.py` spread 8 视角，种子 42，低显存）→ `forehoi_register.py` → 跟踪 v2d → 相机 v1.1
+  → 名义 v1.4（`NOMINAL_WITHDRAW=retreat`）→ B1-se2。
+- 评估：与开发物体完全相同的随机扰动（种子 0–3 × 64）与严格判据；仿真物体是 HOT3D CAD（只用于仿真与评分）。
+- 残差：只用在开发物体上训练好的策略，冻结后直接评估，不在测试物体上训练或调参。
+- 任何一步失败都如实记录并保留，不替换片段、不改提示、不改阈值。预期：18 橙汁盒（74×75 mm）与开发牛奶盒一样受夹爪余量限制。
