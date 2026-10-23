@@ -60,8 +60,8 @@ def main():
     print(f'env ready: T={env.T}, {env.max_episode_length} policy steps, obs {wenv.observation_space.shape} state {wenv.state_space.shape}', flush=True)
     log_dir = Path('artifacts/m2/runs') / run
     log_dir.mkdir(parents=True, exist_ok=True)
-    (log_dir / 'train_cfg.json').write_text(json.dumps(dict(algo='SAC(skrl)', env=env.cfg, retarget=args.retarget,
-                                                            nominal_root=str(args.nominal_root), **{k: str(v) for k, v in vars(args).items()}), indent=1))
+    (log_dir / 'train_cfg.json').write_text(json.dumps(dict(algo='SAC(skrl)', env=env.cfg,
+                                                            args={k: str(v) for k, v in vars(args).items()}), indent=1))
     models = dict(policy=Policy(wenv.observation_space, wenv.action_space, device, args.init_std, args.max_std))
     for k in ('critic_1', 'critic_2', 'target_critic_1', 'target_critic_2'):
         models[k] = Critic(wenv.observation_space, wenv.state_space, wenv.action_space, device)
