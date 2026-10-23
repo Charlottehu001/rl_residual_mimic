@@ -337,6 +337,7 @@ class ResidualEnv(VecEnv):
         yaw_rel = torch.atan2(2 * (q_rel[:, 0] * q_rel[:, 3] + q_rel[:, 1] * q_rel[:, 2]),
                               1 - 2 * (q_rel[:, 2] ** 2 + q_rel[:, 3] ** 2))
         des_p, des_q = combine_frame_transforms(est_p, est_q, self.tcp_in_obj[kk, :3], self.tcp_in_obj[kk, 3:])
+        self.bc_target_shift = (des_p - nom_now[:, :3]) * self.retarget_w[kk][:, None]   # B1 shift from the estimate (warm start)
         hint = torch.cat([delta_p, torch.sin(yaw_rel)[:, None], torch.cos(yaw_rel)[:, None], des_p - nom_now[:, :3],
                           quat_mul(des_q, quat_inv(nom_now[:, 3:]))], 1)
         policy = torch.cat([q, qd * 0.1, tp, tq, grip, nom_now, nom_ahead - nom_now, self.width[kk][:, None],
