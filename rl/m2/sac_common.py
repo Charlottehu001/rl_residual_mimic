@@ -3,6 +3,7 @@ import gymnasium
 import numpy as np
 import torch
 import torch.nn as nn
+from skrl.agents.torch.sac import SAC as SAC_BASE
 from skrl.envs.wrappers.torch.base import Wrapper
 from skrl.models.torch import DeterministicMixin, GaussianMixin, Model
 
@@ -114,3 +115,60 @@ def load_sac_policy(checkpoint, env, device):
             mean, _ = pol.compute({"observations": scaler(obs, train=False)})
         return mean.clamp(-2.0, 2.0)
     return act
+
+
+class SACBC(SAC_BASE):
+    """SAC with a TD3+BC-style actor loss: -lambda*Q + ||mu(s) - 0||^2, lambda = bc_alpha / mean|Q| (Fujimoto & Gu 2021).
+
+    The behaviour prior is the base policy (residual 0), so the actor only leaves 0 where Q is confidently better.
+    SAC-2b/2c/2d showed the plain actor loss driving the residual off-support (critic extrapolation) within 150 steps.
+    """
+
+    def __init__(self, *args, bc_alpha=2.5, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.bc_alpha = bc_alpha
+
+    def update(self, *, timestep: int, timesteps: int) -> None:
+        import torch.nn.functional as F
+        from torch import nn as _nn
+        for _ in range(self.cfg.gradient_steps):
+            (s_obs, s_states, s_act, s_rew, s_nobs, s_nstates, s_term) = self.memory.sample(names=self._tensors_names, batch_size=self.cfg.batch_size)[0]
+            inputs = {"observations": self._observation_preprocessor(s_obs, train=True), "states": self._state_preprocessor(s_states, train=True)}
+            next_inputs = {"observations": self._observation_preprocessor(s_nobs, train=True), "states": self._state_preprocessor(s_nstates, train=True)}
+            with torch.no_grad():
+                next_actions, outputs = self.policy.act(next_inputs, role="policy")
+                tq1, _ = self.target_critic_1.act({**next_inputs, "taken_actions": next_actions}, role="target_critic_1")
+                tq2, _ = self.target_critic_2.act({**next_inputs, "taken_actions": next_actions}, role="target_critic_2")
+                tq = torch.min(tq1, tq2) - self._entropy_coefficient * outputs["log_prob"]
+                target_values = s_rew + self.cfg.discount_factor * s_term.logical_not() * tq
+            q1, _ = self.critic_1.act({**inputs, "taken_actions": s_act}, role="critic_1")
+            q2, _ = self.critic_2.act({**inputs, "taken_actions": s_act}, role="critic_2")
+            critic_loss = (F.mse_loss(q1, target_values) + F.mse_loss(q2, target_values)) / 2
+            self.critic_optimizer.zero_grad()
+            critic_loss.backward()
+            if self.cfg.grad_norm_clip > 0:
+                _nn.utils.clip_grad_norm_(list(self.critic_1.parameters()) + list(self.critic_2.parameters()), self.cfg.grad_norm_clip)
+            self.critic_optimizer.step()
+            # actor: normalised Q term + behaviour-cloning pull of the mean action to the base (0)
+            actions, outputs = self.policy.act(inputs, role="policy")
+            pq1, _ = self.critic_1.act({**inputs, "taken_actions": actions}, role="critic_1")
+            pq2, _ = self.critic_2.act({**inputs, "taken_actions": actions}, role="critic_2")
+            pq = torch.min(pq1, pq2)
+            lam = self.bc_alpha / pq.abs().mean().detach().clamp(min=1e-3)
+            bc = outputs["mean_actions"].pow(2).sum(-1, keepdim=True)
+            policy_loss = (self._entropy_coefficient * outputs["log_prob"] - lam * pq + bc).mean()
+            self.policy_optimizer.zero_grad()
+            policy_loss.backward()
+            if self.cfg.grad_norm_clip > 0:
+                _nn.utils.clip_grad_norm_(self.policy.parameters(), self.cfg.grad_norm_clip)
+            self.policy_optimizer.step()
+            self.target_critic_1.update_parameters(self.critic_1, polyak=self.cfg.polyak)
+            self.target_critic_2.update_parameters(self.critic_2, polyak=self.cfg.polyak)
+            if self.write_interval > 0:
+                self.track_data("Loss / Policy loss", policy_loss.item())
+                self.track_data("Loss / Critic loss", critic_loss.item())
+                self.track_data("Loss / BC term", bc.mean().item())
+                self.track_data("Q-network / Q1 (mean)", q1.mean().item())
+                self.track_data("Q-network / Q (policy, mean)", pq.mean().item())
+                self.track_data("Target / Target (max)", target_values.max().item())
+                self.track_data("Target / Target (mean)", target_values.mean().item())

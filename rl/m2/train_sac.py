@@ -33,6 +33,7 @@ parser.add_argument('--init_std', type=float, default=0.1)
 parser.add_argument('--max_std', type=float, default=0.15)
 parser.add_argument('--min_std', type=float, default=0.05)
 parser.add_argument('--checkpoint_interval', type=int, default=500)
+parser.add_argument('--bc_alpha', type=float, default=2.5, help='TD3+BC actor loss (SACBC) when > 0: -alpha*Q/mean|Q| + ||mu||^2; 0 = plain skrl SAC')
 args, remaining = parser.parse_known_args()
 sys.argv = [sys.argv[0], *remaining]
 from franka_robotiq_env import isaac_ros2_control as control  # noqa: E402
@@ -49,7 +50,7 @@ from skrl.trainers.torch import SequentialTrainer, SequentialTrainerCfg  # noqa:
 from skrl.utils import set_seed  # noqa: E402
 
 from rl.m2.residual_env import ResidualEnv  # noqa: E402
-from rl.m2.sac_common import Critic, Policy, ResidualSkrlWrapper  # noqa: E402
+from rl.m2.sac_common import SACBC, Critic, Policy, ResidualSkrlWrapper  # noqa: E402
 
 
 def main():
@@ -75,8 +76,9 @@ def main():
                   state_preprocessor=RunningStandardScaler, state_preprocessor_kwargs=dict(size=wenv.state_space, device=device),
                   experiment=ExperimentCfg(directory='artifacts/m2/runs', experiment_name=run, write_interval=10,
                                            checkpoint_interval=args.checkpoint_interval))
-    agent = SAC(models=models, memory=memory, observation_space=wenv.observation_space, state_space=wenv.state_space,
-                action_space=wenv.action_space, device=device, cfg=cfg)
+    kw = dict(models=models, memory=memory, observation_space=wenv.observation_space, state_space=wenv.state_space,
+              action_space=wenv.action_space, device=device, cfg=cfg)
+    agent = SACBC(bc_alpha=args.bc_alpha, **kw) if args.bc_alpha > 0 else SAC(**kw)
     trainer = SequentialTrainer(env=wenv, agents=agent, cfg=SequentialTrainerCfg(timesteps=args.timesteps, headless=True,
                                                                                  disable_progressbar=True, environment_info='log',
                                                                                  close_environment_at_exit=False))
