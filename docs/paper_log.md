@@ -308,5 +308,6 @@ v1.4 先沿接近方向后退 10 cm 再上抬 8 cm，总时长不变（`NOMINAL_
 - 接入（`perception/forehoi_register.py`，只用 RGB）：朝向由 ICP 对齐到 SAM 3D 网格，尺度/位置由输入帧掩码 IoU 最大化决定，深度固定在手尺深度；之后 tracker v2d、相机运动、名义规则原样复用。
   米制尺寸 罐头 99×85×55（CAD 83×71×67，SAM 3D 127×57×56），BBQ 166×56×48（CAD 146×64×47，SAM 3D 77×44×44），牛奶盒 135×87×50（CAD 194×93×77，SAM 3D 110×76×68）。
 - RGB 名义（ForeHOI）+ B1-se2，种子 0：罐头 41/64 = 64%，BBQ 38/64 = 59%（同一 RGB 示范 SAM 3D + B0 v1.3：21% / 14%）。
+  牛奶盒（ForeHOI）B1-se2 种子 0：0/64，全部抬起失败（规划夹宽 42.5 mm、倾角 45°，网格仍偏矮，与 GT 组的夹爪余量问题叠加）。
   注意这同时改变了物体线和 B1，单因素对照 RGB(SAM 3D)+B1-se2 已排队，结果出来后补记。
 - 图：`artifacts/m3_rgb/report/forehoi/{mesh_sam3d_vs_forehoi.png,b1_summary.png,b0_vs_b1_*.jpg,rgb_*_b0_vs_fh_b1.jpg}`。
