@@ -3,7 +3,7 @@
 # random 4x64 (seeds 0-3, same perturbations as every earlier arm) + B0 none16 with video.
 # One Kit process at a time; 90 s start gap to any other isaaclab python; a run whose log is silent for 10 min is
 # killed and recorded as a hang (my own process only).
-# usage: rl/m3/run_v14_batch.sh ARM MODE SEEDS CASE [CASE ...]   ARM = gt | rgb, MODE = b1 | b1se2 | b0, SEEDS e.g. "0 1 2 3"
+# usage: rl/m3/run_v14_batch.sh ARM MODE SEEDS CASE [CASE ...]   ARM = gt | rgb, MODE = b1 | b1se2 | b1se2r | b0, SEEDS e.g. "0 1 2 3"
 set -u
 cd "$(dirname "$0")/../.."
 export OMNI_KIT_ACCEPT_EULA=YES
@@ -37,6 +37,12 @@ done
   for s in $SEEDS; do
     v=""; [ $s = 0 ] && v="--video"
     run $R/${c}_B1se2_random_s$s -m rl.m2.eval --case $c --nominal_root $N --retarget se2 --perturb random --seed $s --num_envs 64 $v
+  done
+done
+[ $MODE = b1se2r ] && for c in "$@"; do
+  for s in $SEEDS; do
+    v=""; [ $s = 0 ] && v="--video"
+    run $R/${c}_B1se2r_random_s$s -m rl.m2.eval --case $c --nominal_root $N --retarget se2r --perturb random --seed $s --num_envs 64 $v
   done
 done
 [ $MODE = b0 ] && for c in "$@"; do

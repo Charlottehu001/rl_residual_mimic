@@ -94,6 +94,8 @@ class ResidualEnv(VecEnv):
         # through 'close', ramps linearly to zero over 'lift', and is zero afterwards (grasp re-targeted, transport and
         # place kept nominal so the fixed world target is still aimed at). 'bounded' clips the shift to the residual box.
         self.retarget = retarget          # None | 'full' | 'bounded' | 'se2' (full shift + rotation about the vertical axis by the estimated yaw)
+        # | 'se2r': se2 with a robot-side reachability fallback -- if before the grasp closes the IK joint targets of the rotated
+        #   pose leave the arm's soft joint limits (proprioception only), that episode drops the rotation (translation only).
         self.dense_mode = dense_mode      # 'abs' | 'delta' (rev.3 potential-based shaping)
         self.stagger = stagger            # rev.3: desynchronise envs at the first reset (negative k = idle at cmd[0])
         self.reward_terms = reward_terms  # diagnostics only: keep a subset of reward terms
@@ -340,13 +342,15 @@ class ResidualEnv(VecEnv):
             if self.retarget == 'bounded':
                 est_off = est_off.clamp(-RES_POS_M, RES_POS_M)
             self.retarget_shift[ids] = est_off
-            if self.retarget == 'se2':
+            if self.retarget in ('se2', 'se2r'):
                 if getattr(self, 'retarget_yaw', None) is None:
+                    self.rot_off = torch.zeros(self.num_envs, dtype=torch.bool, device=dev)
                     self.retarget_yaw = torch.zeros(self.num_envs, device=dev)
                 est_yaw = torch.deg2rad(self.pert['yaw_deg'][ids])
                 if self.use_obs_noise:
                     est_yaw = est_yaw + self.obs_bias[ids, 3]
                 self.retarget_yaw[ids] = est_yaw
+                self.rot_off[ids] = False
         self.hold_bottom_min[ids] = 1e9
         self.hold_started[ids] = False
         self.hold_drift[ids] = 0
@@ -430,10 +434,10 @@ class ResidualEnv(VecEnv):
             shift = d_pos
             if self.retarget:
                 shift = shift + self.retarget_shift * self.retarget_w[self.case_of_env, kk][:, None]
-            if self.retarget == 'se2':
+            if self.retarget in ('se2', 'se2r'):
                 # rigid SE(2) re-targeting: rotate the nominal about the vertical axis through the nominal object start
                 # by the estimated yaw (weight 0 at home, 1 from the end of approach_above until lift, back to 0 by its end)
-                a_z = self.retarget_yaw * self.retarget_wrot[self.case_of_env, kk]
+                a_z = self.retarget_yaw * self.retarget_wrot[self.case_of_env, kk] * (~self.rot_off).float()
                 qz = quat_from_euler_xyz(torch.zeros_like(a_z), torch.zeros_like(a_z), a_z)
                 c0 = self.init_pose[:, :3]
                 nom_p = quat_apply(qz, nom_p - c0) + c0
@@ -446,6 +450,10 @@ class ResidualEnv(VecEnv):
             q = self.robot.data.joint_pos[:, self.arm_ids]
             target = self.ik.compute(hpos_b, hquat_b, jac, q)
             lim = self.robot.data.soft_joint_pos_limits[:, self.arm_ids]
+            if self.retarget == 'se2r':
+                out_of_range = ((target < lim[..., 0]) | (target > lim[..., 1])).any(1)
+                pre = self.is_pre[self.phase[self.case_of_env, kk]] & (self.retarget_wrot[self.case_of_env, kk] > 0)
+                self.rot_off |= out_of_range & pre
             self.robot.set_joint_position_target(torch.clamp(target, lim[..., 0], lim[..., 1]), joint_ids=self.arm_ids)
             w = torch.clamp(self.width[self.case_of_env, kk] + d_w, 0, GRIPPER_MAX_WIDTH_M)
             closed = 1.0 - w / GRIPPER_MAX_WIDTH_M

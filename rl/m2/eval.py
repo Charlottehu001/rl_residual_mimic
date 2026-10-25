@@ -25,7 +25,7 @@ parser.add_argument('--video', action='store_true')
 parser.add_argument('--no_obs_noise', action='store_true')
 parser.add_argument('--dump_actions', action='store_true', help='save per-step tanh actions, phase and gripper width to actions.npz (mechanism analysis)')
 parser.add_argument('--sac_checkpoint', default=None, help='skrl SAC checkpoint (rl.m2.train_sac) instead of --checkpoint')
-parser.add_argument('--retarget', default=None, choices=[None, 'full', 'bounded', 'se2'], help='B1 baseline instead of a policy')
+parser.add_argument('--retarget', default=None, choices=[None, 'full', 'bounded', 'se2', 'se2r'], help='B1 baseline instead of a policy')
 args, remaining = parser.parse_known_args()
 if args.video and '--enable_cameras' not in remaining:
     remaining.append('--enable_cameras')
