@@ -27,12 +27,14 @@ from scipy.spatial.transform import Rotation
 os.environ['NOMINAL_WITHDRAW'] = 'retreat'
 import rl.m1.gt_nominal as G  # noqa: E402
 
-OUT = Path('artifacts/m2/proc_nominal')
+OUT = Path(os.environ.get('PROC_OUT', 'artifacts/m2/proc_nominal'))
 CAD_DIR = G.MODELS
 _ORIG_PLAN, _ORIG_HAND = G.plan_grasp, G.other_hand_contact
 DEMOS = {'can_soup': 10, 'bottle_bbq': 14, 'carton_milk': 17}
 KINDS = ['box', 'cylinder', 'bottle', 'capsule', 'stack']
-PLAN_ERR = (0.8, 1.25)
+PLAN_ERR = tuple(float(x) for x in os.environ.get('PROC_PLAN_ERR', '0.8,1.25').split(','))
+# SAC-9 uses 0.92,1.08: the error must stay within what a bounded residual can correct (Policy Decorator, ICLR 2025:
+# the residual only refines the base; SAC-7/8 with 0.8-1.25 showed a flat training success, i.e. no learnable signal)
 G.MIN_SPAN_PROC = 0.02   # a closing line must cut >= 2 cm of the object (as rl/m3/rgb_nominal MIN_SPAN)
 
 
