@@ -15,12 +15,17 @@ Rule (written before running, 2026-10-23):
      v1.1 (2026-10-23, after the isolated GT check found an 87 deg up error on carton_milk -- the ring fit a wall/shelf
      plane behind the object): ring pixels must lie below the object mask centroid in the image, and RANSAC
      hypotheses must face up in the image (normal_y < -0.3 after orienting toward the camera).
+     v1.2 (2026-10-25, M4-v2, post-hoc and disclosed: the held-out carton_oj fit a vertical shelf side, 85 deg up error,
+     camera 5 cm above the "table"): a hypothesis must face clearly up (normal_y < -0.5) and the camera must be >= 0.2 m
+     above it (a person looking at a table); if the ring has no such plane (< 200 inliers), the same test on all static
+     pixels below the object centroid. Selected by env CAMERA_UP_RULE=v1.2 (default v1.1 stays frozen).
 No GT is read.
 
 usage (repo root, tools/object_mesh_env python):
     python -m perception.camera_motion FRAMES_DIR REF_FRAME MASKS_DIR HANDS_NPZ TRACK_DIR OUT_DIR [TRACK_FRAME_OFFSET]
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -91,6 +96,10 @@ def pnp(kp_a, des_a, z_a, img_b_feats, K, sift_matcher):
     return T, P[inl], ub[inl], len(inl)
 
 
+UP_RULE = os.environ.get("CAMERA_UP_RULE", "v1.1")
+MIN_NY, MIN_CAM_HEIGHT = (-0.5, 0.2) if UP_RULE == "v1.2" else (-0.3, 0.0)
+
+
 def fit_plane(P, thr=0.01, iters=1000, seed=0):
     rng = np.random.default_rng(seed); best = (0, None)
     for _ in range(iters):
@@ -101,11 +110,13 @@ def fit_plane(P, thr=0.01, iters=1000, seed=0):
         n /= nn
         if n @ (-a) < 0:
             n = -n
-        if n[1] > -0.3:
+        if n[1] > MIN_NY or n @ (-a) < MIN_CAM_HEIGHT:
             continue
         inl = np.abs((P - a) @ n) < thr
         if inl.sum() > best[0]:
             best = (inl.sum(), inl)
+    if best[1] is None:
+        return None, None, 0
     Q = P[best[1]]; c = Q.mean(0)
     n = np.linalg.svd(Q - c)[2][-1]
     if n @ (-c) < 0:
@@ -201,13 +212,20 @@ def main(frames_dir, ref, masks_dir, hands_npz, track_dir, out, track_offset=0):
     sel = np.random.default_rng(0).choice(len(xs), min(20000, len(xs)), replace=False)
     Pr = backproject(np.c_[xs[sel], ys[sel]].astype(float), depth[ref][ys[sel], xs[sel]] * scale[ref], K)
     n, c, ninl = fit_plane(Pr)
+    if UP_RULE == "v1.2" and ninl < 200:   # no clear support plane in the ring: all static pixels below the object
+        below = static_mask(m_ref.shape, m_ref, hand_uv(ref)) > 0
+        below[: int(np.nonzero(m_ref)[0].mean())] = False
+        ys, xs = np.nonzero(below & np.isfinite(depth[ref]))
+        sel = np.random.default_rng(0).choice(len(xs), min(20000, len(xs)), replace=False)
+        Pr = backproject(np.c_[xs[sel], ys[sel]].astype(float), depth[ref][ys[sel], xs[sel]] * scale[ref], K)
+        n, c, ninl = fit_plane(Pr)
     z = n; x = np.array([0, 0, 1.]) - (np.array([0, 0, 1.]) @ z) * z; x /= np.linalg.norm(x)
     R_w_camref = np.stack([x, np.cross(z, x), z], 0)   # rows: world axes in camera coords
     T_w_camref = np.eye(4); T_w_camref[:3, :3] = R_w_camref
     T_w_cam = {t: T_w_camref @ np.linalg.inv(T) for t, T in poses.items()}
     np.savez_compressed(out / "camera_motion.npz", frames=np.array(sorted(T_w_cam)),
                         T_world_from_cam=np.stack([T_w_cam[t] for t in sorted(T_w_cam)]), K=K)
-    rep = dict(rule="camera_motion v1.1", ref_frame=ref, key_step=KEY_STEP, fov_x_deg=fov_x, keyframes=keys,
+    rep = dict(rule="camera_motion " + UP_RULE, ref_frame=ref, key_step=KEY_STEP, fov_x_deg=fov_x, keyframes=keys,
                chained_keyframes=chained, chain=chain_log, frames_total=len(idx), frames_with_pose=len(poses),
                metric_scale=dict(z_mesh_surface_m=z_mesh, z_moge_mask=z_moge, factor=scale[ref]),
                table_plane=dict(normal_cam=n.tolist(), point_cam=c.tolist(), inliers=ninl, of=len(Pr),
