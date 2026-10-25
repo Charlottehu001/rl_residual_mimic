@@ -58,7 +58,8 @@ DELTA_GAIN = 5.0         # rev.3 'delta' mode: dense terms become K*(phi_t - phi
 
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
-                 obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs', stagger=True):
+                 obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs', stagger=True,
+                 shape_aug=None):
         # One or several cases (nominal dirs). With several, env i runs case i % C: a different object USD, start pose,
         # place goal and nominal per case; everything scene-level (gripper gains, solver, acceptance, phases) must agree.
         self.case_dirs = [Path(c) for c in (case_dir if isinstance(case_dir, (list, tuple)) else [case_dir])]
@@ -135,11 +136,18 @@ class ResidualEnv(VecEnv):
         self.size_rand = bool(meta['object'].get('size_randomization'))
         pert0 = self._sample_pert(n)
         self.size_scale = torch.tensor(pert0['size_scale'], device=device, dtype=torch.float32)
+        # Training-only perception-error augmentation (SAC-5): an extra independent scale per object axis, so the nominal
+        # (planned for the un-augmented object) meets an object that is taller/wider/thinner than it assumed -- the error
+        # families seen on the RGB chain (can mesh too tall, mouse too thin). Never used in evaluation.
+        self.size_scale3 = self.size_scale[:, None].repeat(1, 3)
+        if shape_aug is not None:
+            g = np.random.default_rng(seed + 777)
+            self.size_scale3 = self.size_scale3 * torch.tensor(g.uniform(shape_aug[0], shape_aug[1], (n, 3)), device=device, dtype=torch.float32)
         for e in range(n):
             prim = sim.stage.GetPrimAtPath(f'/World/envs/env_{e}/Object')
             xf = UsdGeom.Xformable(prim)
             op = next((o for o in xf.GetOrderedXformOps() if o.GetOpType() == UsdGeom.XformOp.TypeScale), None) or xf.AddScaleOp()
-            op.Set(tuple([float(pert0['size_scale'][e])] * 3))
+            op.Set(tuple(float(x) for x in self.size_scale3[e].tolist()))
         for e in range(n):
             base = f'/World/envs/env_{e}/{ROBOTIQ}'
             for a, b in meta['robot_filtered_pairs']:
@@ -277,7 +285,7 @@ class ResidualEnv(VecEnv):
         lp = p[:, :3] - self.origins
         n = self.num_envs
         v = quat_apply(p[:, None, 3:].expand(-1, self.hull.shape[1], -1).reshape(-1, 4),
-                       (self.hull * self.size_scale[:, None, None]).reshape(-1, 3)).reshape(n, -1, 3)
+                       (self.hull * self.size_scale3[:, None, :]).reshape(-1, 3)).reshape(n, -1, 3)
         bottom = (v[..., 2] + p[:, None, 2]).min(1).values
         return lp, p[:, 3:], bottom
 
