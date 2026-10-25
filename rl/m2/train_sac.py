@@ -17,7 +17,7 @@ parser.add_argument('--nominal_root', type=Path, default=Path('artifacts/m1_b0/n
 parser.add_argument('--timesteps', type=int, default=6000, help='trainer timesteps (each = one step of every env)')
 parser.add_argument('--seed', type=int, default=0)
 parser.add_argument('--run_name', default=None)
-parser.add_argument('--retarget', default=None, choices=[None, 'full', 'bounded', 'se2'])
+parser.add_argument('--retarget', default=None, choices=[None, 'full', 'bounded', 'se2', 'se2r'])
 parser.add_argument('--reward_terms', default=None)
 parser.add_argument('--reward_scale', type=float, default=1.0)
 parser.add_argument('--dense_mode', default='delta', choices=['abs', 'delta'])

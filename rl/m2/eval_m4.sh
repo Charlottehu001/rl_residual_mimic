@@ -7,6 +7,7 @@ cd /home/jiajia/repos/rl_residual_mimic
 export OMNI_KIT_ACCEPT_EULA=YES
 P=~/miniconda3/envs/isaaclab/bin/python
 CK=$1; TAG=$2; shift 2
+RT=${RETARGET:-se2}   # B1 base of the residual (se2, or se2r for v2)
 N=artifacts/m3_rgb/nominal_rgb_v14; R=artifacts/m2/eval_m4; mkdir -p $R
 [ -e "$CK" ] || { echo "no checkpoint $CK"; exit 1; }
 for obj in "$@"; do
@@ -17,7 +18,7 @@ for obj in "$@"; do
     o=$R/${TAG}_${c}_random_s$s; [ -e $o/summary.json ] && continue; rm -rf "${o:?}"
     rl/m2/isaac_gap.sh
     echo "[m4 $TAG] $c s$s start $(date -u +%H:%M:%S)"
-    timeout -s KILL 2400 $P -m rl.m2.eval --case $c --nominal_root $N --retarget se2 --sac_checkpoint $CK \
+    timeout -s KILL 2400 $P -m rl.m2.eval --case $c --nominal_root $N --retarget $RT --sac_checkpoint $CK \
        --num_envs 64 --perturb random --seed $s $v --output $o --headless > $o.log 2>&1
     echo "[m4 $TAG] $c s$s exit=$? $(date -u +%H:%M:%S) $(grep -a '"success_rate"' $o.log)"
   done
