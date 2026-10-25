@@ -18,7 +18,7 @@ for obj in "$@"; do
     o=$R/${TAG}_${c}_random_s$s; [ -e $o/summary.json ] && continue; rm -rf "${o:?}"
     rl/m2/isaac_gap.sh
     echo "[m4 $TAG] $c s$s start $(date -u +%H:%M:%S)"
-    timeout -s KILL 2400 $P -m rl.m2.eval --case $c --nominal_root $N --retarget $RT --sac_checkpoint $CK \
+    timeout -s KILL 2400 $P -m rl.m2.eval --case $c --nominal_root $N --retarget $RT --sac_checkpoint $CK ${EVAL_EXTRA:-} \
        --num_envs 64 --perturb random --seed $s $v --output $o --headless > $o.log 2>&1
     echo "[m4 $TAG] $c s$s exit=$? $(date -u +%H:%M:%S) $(grep -a '"success_rate"' $o.log)"
   done

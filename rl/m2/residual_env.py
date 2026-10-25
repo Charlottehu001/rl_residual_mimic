@@ -59,7 +59,7 @@ DELTA_GAIN = 5.0         # rev.3 'delta' mode: dense terms become K*(phi_t - phi
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
                  obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs', stagger=True,
-                 shape_aug=None):
+                 shape_aug=None, geom_obs=False):
         # One or several cases (nominal dirs). With several, env i runs case i % C: a different object USD, start pose,
         # place goal and nominal per case; everything scene-level (gripper gains, solver, acceptance, phases) must agree.
         self.case_dirs = [Path(c) for c in (case_dir if isinstance(case_dir, (list, tuple)) else [case_dir])]
@@ -184,6 +184,25 @@ class ResidualEnv(VecEnv):
         vmax = max(len(h) for h in hulls)
         hulls = [np.concatenate([h, np.repeat(h[:1], vmax - len(h), 0)]) for h in hulls]   # pad by repeating a vertex (min over vertices unchanged)
         self.hull = torch.tensor(np.stack(hulls), device=device, dtype=torch.float32)[self.case_of_env]   # (n, Vmax, 3)
+        # Object-geometry observation (SAC-8; bounding-box features as in "Efficient Representations of Object Geometry for
+        # RL of Interactive Grasping Policies", 2022): sorted extents of the PLANNING mesh the nominal was made from, and a
+        # noisy robot-side estimate of the TRUE object's sorted extents (5% per-episode noise; a depth-camera-like reading).
+        self.geom_obs = geom_obs
+        def _ext(P):
+            P = P - P.mean(0); w, v = np.linalg.eigh(np.cov(P.T)); Q = P @ v
+            return np.sort(Q.max(0) - Q.min(0))[::-1]
+        plan_ext = []
+        for h, m_ in zip(hulls, metas):
+            if 'procedural' in m_:
+                plan_ext.append(np.sort(np.array(m_['procedural']['true_extents_m']) * np.array(m_['procedural']['plan_error_scale']))[::-1])
+            elif m_.get('rgb_mesh_extents_m'):
+                plan_ext.append(np.sort(np.array(m_['rgb_mesh_extents_m']))[::-1])
+            else:
+                plan_ext.append(_ext(h))
+        self.plan_ext = torch.tensor(np.stack(plan_ext), device=device, dtype=torch.float32)[self.case_of_env]
+        true_ext = torch.tensor(np.stack([_ext(h) for h in hulls]), device=device, dtype=torch.float32)[self.case_of_env]
+        self.true_ext = true_ext * self.size_scale3.sort(1, descending=True).values.mean(1, keepdim=True)
+        self.ext_noise = torch.ones(n, 3, device=device)
         if video:
             cam = scene['tiled_camera']
             eye = torch.tensor([1.30, .75, .65], device=device).repeat(n, 1) + self.origins
@@ -333,6 +352,7 @@ class ResidualEnv(VecEnv):
         self.phi_valid[ids] = False
         self.obs_bias[ids, :3] = torch.randn(n, 3, device=dev) * OBS_NOISE['pos_bias_m']
         self.obs_bias[ids, 3] = torch.randn(n, device=dev) * OBS_NOISE['yaw_bias_rad']
+        self.ext_noise[ids] = 1 + 0.05 * torch.randn(n, 3, device=dev) if self.use_obs_noise else 1
         if self.retarget:
             if self.retarget_shift is None:
                 self.retarget_shift = torch.zeros(self.num_envs, 3, device=dev)
@@ -405,6 +425,8 @@ class ResidualEnv(VecEnv):
                           quat_mul(des_q, quat_inv(nom_now[:, 3:]))], 1)
         policy = torch.cat([q, qd * 0.1, tp, tq, grip, nom_now, nom_ahead - nom_now, self.width[self.case_of_env, kk][:, None],
                             est_p, est_q, obj_in_tcp_p, obj_in_tcp_q, hint, phase_1h, tfrac, self.prev_action], 1)
+        if self.geom_obs:
+            policy = torch.cat([policy, self.plan_ext * 10, self.true_ext * self.ext_noise * 10], 1)   # decimetres
         f = self.contact.data.force_matrix_w[:, 0]
         fn = torch.linalg.vector_norm(f, dim=-1)
         ov = self.obj.data.root_vel_w
