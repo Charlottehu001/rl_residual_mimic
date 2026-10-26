@@ -13,6 +13,7 @@ The env implements rsl_rl's VecEnv interface.  Must be imported after the Isaac 
 """
 import json
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -207,6 +208,10 @@ class ResidualEnv(VecEnv):
             cam = scene['tiled_camera']
             eye = torch.tensor([1.30, .75, .65], device=device).repeat(n, 1) + self.origins
             look = torch.tensor([.53, .08, .10], device=device).repeat(n, 1) + self.origins
+            if os.environ.get('REC_CAM') == 'object':   # close-up on the object's start (default view keeps old videos comparable)
+                o = torch.tensor(inits[:, :3], device=device)[self.case_of_env] + self.origins
+                look = o + torch.tensor([0., 0., .08], device=device)
+                eye = look + torch.tensor([.42, .38, .28], device=device)
             cam.set_world_poses_from_view(eye, look)
 
         # ---- nominal ----
