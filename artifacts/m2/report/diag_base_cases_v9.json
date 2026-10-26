@@ -1,0 +1,714 @@
+{
+ "bottle_bbq__fh": {
+  "n": 4,
+  "success": 2,
+  "first_fail": [
+   "hold",
+   "ok",
+   "ok",
+   "placed_within_30mm"
+  ]
+ },
+ "bottle_bbq__p00": {
+  "n": 4,
+  "success": 3,
+  "first_fail": [
+   "placed_within_30mm",
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "bottle_bbq__p01": {
+  "n": 4,
+  "success": 2,
+  "first_fail": [
+   "ok",
+   "ok",
+   "withdraw_object_still",
+   "hold"
+  ]
+ },
+ "bottle_bbq__p02": {
+  "n": 4,
+  "success": 2,
+  "first_fail": [
+   "placed_within_30mm",
+   "ok",
+   "withdraw_axis_still",
+   "ok"
+  ]
+ },
+ "bottle_bbq__p03": {
+  "n": 4,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "bottle_bbq__p04": {
+  "n": 4,
+  "success": 2,
+  "first_fail": [
+   "ok",
+   "withdraw_no_finger_contact",
+   "withdraw_no_finger_contact",
+   "ok"
+  ]
+ },
+ "bottle_bbq__p05": {
+  "n": 4,
+  "success": 2,
+  "first_fail": [
+   "hold",
+   "ok",
+   "ok",
+   "withdraw_no_finger_contact"
+  ]
+ },
+ "bottle_bbq__p06": {
+  "n": 4,
+  "success": 1,
+  "first_fail": [
+   "lift",
+   "lift",
+   "hold",
+   "ok"
+  ]
+ },
+ "bottle_bbq__p07": {
+  "n": 4,
+  "success": 2,
+  "first_fail": [
+   "ok",
+   "withdraw_no_finger_contact",
+   "withdraw_no_finger_contact",
+   "ok"
+  ]
+ },
+ "bottle_bbq__p08": {
+  "n": 4,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "bottle_bbq__p09": {
+  "n": 4,
+  "success": 4,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "bottle_bbq__p10": {
+  "n": 4,
+  "success": 2,
+  "first_fail": [
+   "withdraw_no_finger_contact",
+   "ok",
+   "hold",
+   "ok"
+  ]
+ },
+ "bottle_bbq__p11": {
+  "n": 4,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "bottle_bbq__p12": {
+  "n": 4,
+  "success": 1,
+  "first_fail": [
+   "ok",
+   "withdraw_no_finger_contact",
+   "withdraw_no_finger_contact",
+   "withdraw_no_finger_contact"
+  ]
+ },
+ "bottle_bbq__p13": {
+  "n": 4,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "bottle_bbq__p14": {
+  "n": 4,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "lift",
+   "ok"
+  ]
+ },
+ "bottle_bbq__p15": {
+  "n": 4,
+  "success": 1,
+  "first_fail": [
+   "withdraw_object_still",
+   "lift",
+   "lift",
+   "ok"
+  ]
+ },
+ "bottle_bbq__p16": {
+  "n": 4,
+  "success": 2,
+  "first_fail": [
+   "withdraw_no_finger_contact",
+   "lift",
+   "ok",
+   "ok"
+  ]
+ },
+ "bottle_bbq__p17": {
+  "n": 4,
+  "success": 4,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "bottle_bbq__p18": {
+  "n": 4,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "bottle_bbq__p20": {
+  "n": 4,
+  "success": 1,
+  "first_fail": [
+   "withdraw_no_finger_contact",
+   "withdraw_no_finger_contact",
+   "withdraw_no_finger_contact",
+   "ok"
+  ]
+ },
+ "bottle_bbq__p21": {
+  "n": 4,
+  "success": 2,
+  "first_fail": [
+   "ok",
+   "ok",
+   "withdraw_no_finger_contact",
+   "withdraw_no_finger_contact"
+  ]
+ },
+ "bottle_bbq__p22": {
+  "n": 4,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok",
+   "withdraw_no_finger_contact"
+  ]
+ },
+ "bottle_bbq__p23": {
+  "n": 4,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "bottle_bbq__p24": {
+  "n": 4,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "withdraw_no_finger_contact",
+   "ok",
+   "ok"
+  ]
+ },
+ "carton_milk__p00": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p01": {
+  "n": 3,
+  "success": 1,
+  "first_fail": [
+   "withdraw_object_still",
+   "lift",
+   "ok"
+  ]
+ },
+ "carton_milk__p02": {
+  "n": 3,
+  "success": 1,
+  "first_fail": [
+   "lift",
+   "lift",
+   "ok"
+  ]
+ },
+ "carton_milk__p03": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p04": {
+  "n": 3,
+  "success": 1,
+  "first_fail": [
+   "lift",
+   "lift",
+   "ok"
+  ]
+ },
+ "carton_milk__p05": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p06": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p07": {
+  "n": 3,
+  "success": 2,
+  "first_fail": [
+   "ok",
+   "ok",
+   "withdraw_axis_still"
+  ]
+ },
+ "carton_milk__p08": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p09": {
+  "n": 3,
+  "success": 2,
+  "first_fail": [
+   "lift",
+   "ok",
+   "ok"
+  ]
+ },
+ "carton_milk__p10": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p11": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p12": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p13": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p14": {
+  "n": 3,
+  "success": 1,
+  "first_fail": [
+   "lift",
+   "ok",
+   "lift"
+  ]
+ },
+ "carton_milk__p15": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p16": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p17": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "carton_milk__p18": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p19": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p20": {
+  "n": 3,
+  "success": 1,
+  "first_fail": [
+   "ok",
+   "placed_within_30mm",
+   "lift"
+  ]
+ },
+ "carton_milk__p21": {
+  "n": 3,
+  "success": 1,
+  "first_fail": [
+   "ok",
+   "withdraw_axis_still",
+   "lift"
+  ]
+ },
+ "carton_milk__p23": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "carton_milk__p24": {
+  "n": 3,
+  "success": 2,
+  "first_fail": [
+   "ok",
+   "withdraw_no_finger_contact",
+   "ok"
+  ]
+ },
+ "carton_milk__fh": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "can_soup__fh": {
+  "n": 4,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok",
+   "withdraw_no_finger_contact"
+  ]
+ },
+ "can_soup__p00": {
+  "n": 4,
+  "success": 2,
+  "first_fail": [
+   "lift",
+   "ok",
+   "lift",
+   "ok"
+  ]
+ },
+ "can_soup__p01": {
+  "n": 4,
+  "success": 4,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p02": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p03": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "can_soup__p04": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p05": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p06": {
+  "n": 3,
+  "success": 2,
+  "first_fail": [
+   "withdraw_no_finger_contact",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p07": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p08": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "can_soup__p09": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p10": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p11": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p12": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p13": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p14": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p15": {
+  "n": 3,
+  "success": 2,
+  "first_fail": [
+   "ok",
+   "lift",
+   "ok"
+  ]
+ },
+ "can_soup__p16": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p17": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p18": {
+  "n": 3,
+  "success": 1,
+  "first_fail": [
+   "placed_within_30mm",
+   "ok",
+   "placed_within_30mm"
+  ]
+ },
+ "can_soup__p19": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p20": {
+  "n": 3,
+  "success": 2,
+  "first_fail": [
+   "ok",
+   "lift",
+   "ok"
+  ]
+ },
+ "can_soup__p21": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p22": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ "can_soup__p23": {
+  "n": 3,
+  "success": 0,
+  "first_fail": [
+   "lift",
+   "lift",
+   "lift"
+  ]
+ },
+ "can_soup__p24": {
+  "n": 3,
+  "success": 3,
+  "first_fail": [
+   "ok",
+   "ok",
+   "ok"
+  ]
+ }
+}
