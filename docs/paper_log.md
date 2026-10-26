@@ -474,3 +474,9 @@ All three many-object residuals are at or slightly above the base on the held-ou
 - DISCLOSURE (geom_obs): the "true extents" half of the geometry observation is the simulator object's hull extents x (1 + 5% noise), i.e. a
   robot-side size measurement assumption, not RGB-only; the planning half comes from the RGB mesh. SAC-8/8b/10/11 results therefore belong to a
   "RGB nominal + robot-side size sensor" arm, not the pure RGB arm. No result with geom_obs was claimed significant, so no headline changes.
+
+## 2026-10-26 SAC-11 alpha=0 (no BC, plain SAC on the bounded residual) -- negative control
+- can 63/128 (base 91), bbq 47/128 (base 78), held-out ranch 4/256 (1/64 on every seed; base 214). Removing the BC pull lets the residual
+  wreck the base; alpha=10 (213) and 2.5 (SAC-10, 224) keep it near the base. BC regularisation is required; it is not the reason for no gain.
+- Next: close-up paired video (seed 1, envs 0/10/15 = base withdraw-contact failures) to see how the fingers hit the bottle after release
+  (hypothesis: 10 mm hover release tips the tall ranch bottle onto the open finger; not yet verified).
