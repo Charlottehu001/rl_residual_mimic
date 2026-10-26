@@ -464,3 +464,13 @@ RGB 名义 v1.4 + B1-se2，种子 0–1（每格 128 次，同一扰动、同一
 | SAC-8b (same, train seed 1) | 218 (+35/-31, p=0.71) | 96 (p=0.41) | 80 (p=0.89) |
 | SAC-10 (30 GOID cases + geom) | 224 (+36/-26, p=0.25) | 89 (p=0.85) | 76 (p=0.89) |
 All three many-object residuals are at or slightly above the base on the held-out ranch (+4..+10 episodes), none significant; on dev objects they are equal. Training success stays flat (~0.3-0.38). Next: SAC-11 = SAC-10 with weaker BC pull (bc_alpha 10, then 0), since TD3+BC alpha 2.5 is an offline-RL setting and online residual fine-tuning (Policy Decorator) uses no BC term.
+
+## 2026-10-26 SAC-11 alpha=10 (weaker BC), paired vs B1-se2r base
+- Training success plateau 0.43 vs SAC-10 0.35 (same 30 GOID cases) -- weaker BC lets the residual fit the training objects better.
+- Held-out ranch 213/256 vs base 214 (+35/-36, p=1.0); can 94/128 vs 91 (p=0.73); bbq 79/128 vs 78 (p=1.0). Better training fit did NOT transfer.
+- Ranch failure breakdown (failed checks among failed episodes, 4 seeds): base 42 fails -> withdraw_no_finger_contact 24, withdraw_axis_still 20,
+  placed_within_30mm 19, withdraw_object_still 18, hold 10. SAC-10 32 fails, SAC-11 43 fails, same pattern. ~60% of ranch failures are in the
+  release/withdraw phase (fingers touch the bottle after opening, bottle tips), not in the grasp the residual was designed to fix.
+- DISCLOSURE (geom_obs): the "true extents" half of the geometry observation is the simulator object's hull extents x (1 + 5% noise), i.e. a
+  robot-side size measurement assumption, not RGB-only; the planning half comes from the RGB mesh. SAC-8/8b/10/11 results therefore belong to a
+  "RGB nominal + robot-side size sensor" arm, not the pure RGB arm. No result with geom_obs was claimed significant, so no headline changes.
