@@ -456,3 +456,11 @@ RGB 名义 v1.4 + B1-se2，种子 0–1（每格 128 次，同一扰动、同一
   **胶囊 8%**（44/46 次失败于抬起，圆面滑脱）；76 个物体中 24 个从未成功——这些物体上残差拿不到正信号，训练成功率因此平坦。
   依据 Policy Decorator（底座需有一定成功率）与 GOID（Florensa 等 2018，"Automatic Goal Generation"：只在中等难度目标上训练）
   / Prioritized Level Replay（Jiang 等 2021），下一轮只用底座成功率在 10–90% 的物体训练（SAC-10）。
+
+## 2026-10-26 SAC-10 (GOID-filtered cases) and SAC-8b (training-seed replicate), paired vs B1-se2r base
+| run | ranch held-out s0-3 (base 214/256) | can dev s0-1 (base 91/128) | bbq dev s0-1 (base 78/128) |
+|---|---|---|---|
+| SAC-8 (72 obj + geom, seed 0) | 222 (+29/-21, p=0.32) | 86 (p=0.42) | 76 (p=0.90) |
+| SAC-8b (same, train seed 1) | 218 (+35/-31, p=0.71) | 96 (p=0.41) | 80 (p=0.89) |
+| SAC-10 (30 GOID cases + geom) | 224 (+36/-26, p=0.25) | 89 (p=0.85) | 76 (p=0.89) |
+All three many-object residuals are at or slightly above the base on the held-out ranch (+4..+10 episodes), none significant; on dev objects they are equal. Training success stays flat (~0.3-0.38). Next: SAC-11 = SAC-10 with weaker BC pull (bc_alpha 10, then 0), since TD3+BC alpha 2.5 is an offline-RL setting and online residual fine-tuning (Policy Decorator) uses no BC term.
