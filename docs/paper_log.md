@@ -528,3 +528,6 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
   k2 can 79 vs 86) do not reproduce the single-object gain (SAC-3, can 210 vs 171, p=2.8e-9). k1/k0 stopped by pipeline_m5c (peer session).
   Pattern over SAC-7..12 and M5b: the residual gain exists only when trained on the object it is evaluated on; any pooling of objects
   (3, 30, 64, 77, 213 cases) gives ~0 on the evaluated object.
+- Specialist k2 (can's cluster, 77 cases) on dev can s0-1: 79/128 vs base B1-se2r 86/128 (wins 4 / losses 11, p=0.12). The
+  single-object SAC-3 (210/256 vs 171/256 on can) is not reproduced by a 77-case cluster specialist: shape clusters are too coarse
+  for the object-specific correction. Specialists k1/k0 stopped (deprioritised) to run M5c.
