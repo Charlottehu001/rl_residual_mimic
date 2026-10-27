@@ -17,6 +17,7 @@ for k in $order; do
   python3 -c "import json,os;c=json.load(open('$CL'));[os.symlink(os.path.realpath('artifacts/m2/train_cases_v12/'+n),'$T/'+n) for n in c['clusters']['$k']]"
   RUN=m5b_spec_k$k; RD=artifacts/m2/runs/$RUN; mkdir -p $RD
   if [ ! -e $RD/agent_final.pt ]; then
+  if [ ! -e $RD/agent_final.pt ]; then
   CASES=$(ls $T | tr '\n' ',' | sed 's/,$//'); rl/m2/isaac_gap.sh
   echo "[spec k$k] start $(ts) cases $(ls $T | wc -l)"
   $P -m rl.m2.train_sac --run_name $RUN --case $CASES --nominal_root $T --retarget se2r \
@@ -26,6 +27,7 @@ for k in $order; do
   while kill -0 $pid 2>/dev/null; do sleep 60; newest=$(stat -c %Y $RD.log $RD/events* $RD/checkpoints/* 2>/dev/null | sort -n | tail -1)
     [ $(( $(date +%s) - newest )) -gt 900 ] && { echo "[spec k$k] log silent -> kill"; kill -9 $pid; sleep 5; break; }; done
   wait $pid 2>/dev/null; echo "[spec k$k] train exit $(ts) $(grep -a -m1 Traceback $RD.log)"
+  else echo "[spec k$k] trained already, skip training"; fi
   fi
   ck=$RD/agent_final.pt; [ -e $ck ] || ck=$(ls $RD/checkpoints/agent_*.pt 2>/dev/null | sort -V | tail -1)
   [ -z "$ck" ] && { echo "[spec k$k] NO CHECKPOINT"; continue; }
