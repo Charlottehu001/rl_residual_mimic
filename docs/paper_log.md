@@ -524,3 +524,7 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
 - SAC-3 (single-object residual, RGB can, B1-se2 base) vs base, can s0-3, identical seeds: 210/256 (82.0%) vs 171/256 (66.8%),
   wins 43 / losses 4, exact McNemar p = 2.8e-9. Per seed 54/53/55/48 vs 43/43/46/39. The 66% -> 86% result holds (now 67% -> 82%).
   Files: artifacts/m2/eval_m5/{basese2,sac3se2}_det0_can_soup__fh_s*. Verify queue run by the peer session (queue_verify_sac3.sh).
+- M5b specialist k2 (77 cases, can's cluster): can 79/128 vs base B1-se2r 86/128 (4/11, p=0.12). Shape-cluster specialists (k3 ranch 212 vs 223,
+  k2 can 79 vs 86) do not reproduce the single-object gain (SAC-3, can 210 vs 171, p=2.8e-9). k1/k0 stopped by pipeline_m5c (peer session).
+  Pattern over SAC-7..12 and M5b: the residual gain exists only when trained on the object it is evaluated on; any pooling of objects
+  (3, 30, 64, 77, 213 cases) gives ~0 on the evaluated object.
