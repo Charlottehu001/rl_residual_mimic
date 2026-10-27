@@ -494,3 +494,17 @@ All three many-object residuals are at or slightly above the base on the held-ou
   although the logged physical perturbations were identical. Base vs residual comparisons were therefore not truly paired on that noise.
   Fix (commit 91808ff): dedicated torch.Generator seeded by the eval seed. Pipeline m5 re-tests run-to-run agreement with it
   (default PhysX first, then enhanced determinism) before any new comparison.
+
+## 2026-10-27 M5 / SAC-12: 97 human demos (26 non-held-out objects, 213 training cases) + planning-mesh shape code; seeded obs noise
+Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). Base re-evaluated under the same code (eval_m5/base_det0_*).
+| object | SAC-12 | base B1-se2r | wins/losses | exact McNemar p |
+|---|---|---|---|---|
+| ranch (held-out, s0-3) | 227/256 | 223/256 | 25/21 | 0.66 |
+| can (dev, s0-1) | 87/128 | 86/128 | 3/2 | 1.0 |
+| bbq (dev, s0-1) | 66/128 | 79/128 | 10/23 | 0.035 (worse) |
+- Training success plateau ~0.30-0.33 (much harder set). On can the generalist residual barely acts (5 discordant episodes; base still fails
+  lift in 33 episodes) while the single-object SAC-3 specialist fixed exactly this (66->86%, lower grasp 1-3 mm). On bbq it worsened placement
+  (placed_within_30mm fails 39 -> 51).
+- Reading: one generalist residual averages object-specific corrections away (near-zero on can, wrong on bbq). Literature for exactly this:
+  UniDexGrasp++ (ICCV 2023) generalist-specialist learning; ResDex (ICLR 2025) mixture of experts. Next: shape-clustered specialists with
+  nearest-centroid selection by the RGB shape code at test time (same rule for every test object).
