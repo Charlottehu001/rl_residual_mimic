@@ -488,3 +488,9 @@ All three many-object residuals are at or slightly above the base on the held-ou
   noise. No result in this log was claimed significant on ranch, so no headline changes; the significant dev result (SAC-3 can 66->86%,
   p=3e-8) must be re-checked under a deterministic or repeated-run protocol before the paper.
 - Fix under test: Isaac Lab PhysxCfg.enable_enhanced_determinism (PhysX "enhanced determinism"), opt-in env PHYSX_DET=1.
+- PhysX enhanced determinism alone did NOT fix it (rep1 53/64 vs rep2 55/64, 48/64 episodes agree).
+- Root cause found in our code: the simulated object-pose estimate (per-episode bias + per-step jitter, which the se2r base and the
+  residual both act on) was drawn from the unseeded global torch RNG, so every eval run had a different "perception error" per episode
+  although the logged physical perturbations were identical. Base vs residual comparisons were therefore not truly paired on that noise.
+  Fix (commit 91808ff): dedicated torch.Generator seeded by the eval seed. Pipeline m5 re-tests run-to-run agreement with it
+  (default PhysX first, then enhanced determinism) before any new comparison.
