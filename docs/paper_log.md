@@ -536,3 +536,8 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
 - ranch s0-3: 219/256 vs base 223 (wins 19 / losses 23, p=0.64); unmasked SAC-12 227. withdraw_no_finger_contact fails 22 (unmasked 21,
   base 14). Zeroing the residual during release/withdraw does NOT remove the extra withdraw contacts: they are caused by the state the
   residual leaves at release (bottle pose in the hand / tilted placement; cf. close-up env 4), not by residual motion while withdrawing.
+- M5c-b: SAC-13 = SAC-12 recipe trained with --post_mask (213 cases, 12000 steps). ranch 210/256 vs base 223 (wins 18 / losses 31,
+  p=0.085, worse direction); can 84/128 vs 86; bbq 69/128 vs 79. Training with the mask does not help either.
+- Summary of M5 (all paired, reproducible protocol): no residual variant beats the B1-se2r base on held-out ranch (223/256, 87%):
+  SAC-12 227, k3 specialist 212, SAC-12+mask 219, SAC-13 210. The single-object SAC-3 gain on its own object stands (p=2.8e-9).
+  The held-out test has one usable object with a strong base (33 failures left); more held-out objects that pass perception are needed.
