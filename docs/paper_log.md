@@ -569,3 +569,9 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
 - OJ close-up (artifacts/m2/closeup/oj_fh12_base_s0, base B1-se2r, 16 envs): 0/16, all fail lift/hold. Video: the pads pinch the gable
   fin, the carton is lifted hanging from the fin, then slips out during transport and falls flat (hold_min_bottom ~0, drift 0.3-0.9 m).
   Confirms the planning diagnosis (gripper-limit side grasp rejected -> fin grasp).
+
+## 2026-10-27 M6 (IDEAL-PERCEPTION / ORACLE ARM): 5 held-out objects, GT nominals, se2r, s0-3 x 64
+- Base B1-se2r: ranch 7/256, OJ 0, tomato 0, eraser 0, mouse 0 (7/1280). First failed check is almost always lift: replaying the human
+  grasp on a parallel gripper fails on unseen objects even with perfect perception (embodiment gap).
+- SAC-12 (trained with simulated perception error) frozen: ranch 2, OJ 1, others 0 (3/1280): no transfer.
+- SAC-14 (same recipe, 228 cases from 97 demos WITHOUT planning error + 3 dev GT nominals) training started 18:04 UTC.
