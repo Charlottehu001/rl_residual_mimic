@@ -519,3 +519,8 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
 - Every residual so far adds withdraw-contact failures on ranch (base 14, SAC-12 21, k3 25). Next (M5c): residual masked to zero from
   release on (scripted release/withdraw, as the fixed release transition in arXiv 2609.19962): a) SAC-12 with the mask at test time,
   b) SAC-13 trained with the mask.
+
+## 2026-10-27 RQ1 headline re-verified under the reproducible protocol (seeded obs noise, PHYSX_DET=0)
+- SAC-3 (single-object residual, RGB can, B1-se2 base) vs base, can s0-3, identical seeds: 210/256 (82.0%) vs 171/256 (66.8%),
+  wins 43 / losses 4, exact McNemar p = 2.8e-9. Per seed 54/53/55/48 vs 43/43/46/39. The 66% -> 86% result holds (now 67% -> 82%).
+  Files: artifacts/m2/eval_m5/{basese2,sac3se2}_det0_can_soup__fh_s*. Verify queue run by the peer session (queue_verify_sac3.sh).
