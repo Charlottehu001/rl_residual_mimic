@@ -508,3 +508,6 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
 - Reading: one generalist residual averages object-specific corrections away (near-zero on can, wrong on bbq). Literature for exactly this:
   UniDexGrasp++ (ICCV 2023) generalist-specialist learning; ResDex (ICLR 2025) mixture of experts. Next: shape-clustered specialists with
   nearest-centroid selection by the RGB shape code at test time (same rule for every test object).
+- M5b shape-clustered specialist k3 (64 cases, ranch's nearest cluster): ranch 212/256 vs base 223 (15/26, p=0.12) -- not better, trend worse.
+  Paused the remaining specialists to first re-verify the RQ1 headline (SAC-3, can) under the seeded protocol (queue_verify_sac3.sh);
+  specialists k2/k1/k0 resume after it.
