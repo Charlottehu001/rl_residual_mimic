@@ -480,3 +480,11 @@ All three many-object residuals are at or slightly above the base on the held-ou
   wreck the base; alpha=10 (213) and 2.5 (SAC-10, 224) keep it near the base. BC regularisation is required; it is not the reason for no gain.
 - Next: close-up paired video (seed 1, envs 0/10/15 = base withdraw-contact failures) to see how the fingers hit the bottle after release
   (hypothesis: 10 mm hover release tips the tall ranch bottle onto the open finger; not yet verified).
+
+## 2026-10-27 Simulator run-to-run nondeterminism (measurement validity)
+- B1-se2r base, ranch seed 1, identical command and identical per-env perturbations (checked), repeated: frozen run 47/64, rep1 55/64,
+  rep2 57/64, close-up (video) 49/64. Per-episode agreement rep1 vs rep2 = 50/64 (14 discordant). GPU PhysX is not run-to-run deterministic.
+- Consequence: the paired McNemar tests above treat the base outcome per episode as fixed; part of the discordant pairs is simulator
+  noise. No result in this log was claimed significant on ranch, so no headline changes; the significant dev result (SAC-3 can 66->86%,
+  p=3e-8) must be re-checked under a deterministic or repeated-run protocol before the paper.
+- Fix under test: Isaac Lab PhysxCfg.enable_enhanced_determinism (PhysX "enhanced determinism"), opt-in env PHYSX_DET=1.

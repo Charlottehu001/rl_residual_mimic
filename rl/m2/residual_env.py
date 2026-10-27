@@ -157,7 +157,7 @@ class ResidualEnv(VecEnv):
             cfg.tiled_camera = TiledCameraCfg(
                 prim_path='{ENV_REGEX_NS}/RecCam', update_period=0., height=240, width=320, data_types=['rgb'],
                 spawn=sim_utils.PinholeCameraCfg(focal_length=24.0, horizontal_aperture=20.955, clipping_range=(0.05, 20.)))
-        self.sim = sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=dt, device=device))
+        self.sim = sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=dt, device=device, physx=sim_utils.PhysxCfg(enable_enhanced_determinism=os.environ.get('PHYSX_DET') == '1')))
         self.scene = scene = InteractiveScene(cfg)
         # Size scale is a USD attribute and cannot change after physics starts: sampled once per env.
         self.size_rand = bool(meta['object'].get('size_randomization'))
