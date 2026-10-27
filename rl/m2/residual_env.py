@@ -84,7 +84,7 @@ def shape_descriptor(pts):
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
                  obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs', stagger=True,
-                 shape_aug=None, geom_obs=False, shape_obs=False, post_mask=False):
+                 shape_aug=None, geom_obs=False, shape_obs=False, post_mask=False, contact_obs=False):
         # One or several cases (nominal dirs). With several, env i runs case i % C: a different object USD, start pose,
         # place goal and nominal per case; everything scene-level (gripper gains, solver, acceptance, phases) must agree.
         self.case_dirs = [Path(c) for c in (case_dir if isinstance(case_dir, (list, tuple)) else [case_dir])]
@@ -238,6 +238,11 @@ class ResidualEnv(VecEnv):
         # post_mask (M5c): residual forced to zero from release on; the release/withdraw stays the scripted retreat (hybrid
         # residual RL with a fixed release transition, arXiv 2609.19962), the residual only corrects reach/grasp/carry/place.
         self.post_mask = post_mask
+        # contact_obs (M5e): actor sees a coarse per-finger contact force (max over each finger's links, clamped 10 N, x(1+0.2 noise)
+        # + 0.2 N noise) -- a gripper-side touch signal a real gripper gives via current / pad sensors. Touch feedback is what lets one
+        # policy generalise across unseen objects in Yin et al. 2023 (Rotating without Seeing) and Qi et al. 2023 (vision+touch).
+        self.contact_obs = contact_obs
+        self.touch_gen = torch.Generator(device=device).manual_seed(int(seed) + 4242)   # own RNG: keeps obs_gen draws identical to the base run
         if shape_obs:
             desc = []
             for c, m_, h in zip(self.case_dirs, metas, hulls):
@@ -488,6 +493,12 @@ class ResidualEnv(VecEnv):
             policy = torch.cat([policy, self.shape_desc], 1)
         f = self.contact.data.force_matrix_w[:, 0]
         fn = torch.linalg.vector_norm(f, dim=-1)
+        if self.contact_obs:
+            tf = torch.stack([fn[:, LEFT_IDX].reshape(n, -1).max(1).values, fn[:, RIGHT_IDX].reshape(n, -1).max(1).values], 1).clamp(max=10.)
+            if self.use_obs_noise:
+                tf = (tf * (1 + 0.2 * torch.randn(n, 2, device=dev, generator=self.touch_gen))
+                      + 0.2 * torch.randn(n, 2, device=dev, generator=self.touch_gen)).clamp(min=0.)
+            policy = torch.cat([policy, tf * 0.1], 1)
         ov = self.obj.data.root_vel_w
         priv = torch.cat([lp, lq, ov * 0.1, bottom[:, None], fn[:, GRIPPER_IDX].clamp(max=20.) * 0.1,
                           self.pert['mass_scale'][:, None], self.pert['friction_scale'][:, None], self.size_scale[:, None],

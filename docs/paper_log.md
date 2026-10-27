@@ -554,3 +554,15 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
 - LABEL: every M6 result is the IDEAL-PERCEPTION (ORACLE) ARM: GT nominals, and the shape code on those cases is computed from the
   true object mesh (USD fallback, active only when meta.nominal_source == 'gt'; RGB cases without a planning mesh still raise).
   M6 numbers are never mixed into RGB-arm results.
+
+## 2026-10-27 M5d real-to-sim on dev can (RGB mesh as the simulated object; eval on the true can, se2 base, seeded, s0-3)
+| arm | can success | vs base 171/256 (wins/losses, p) |
+|---|---|---|
+| SAC-3 (trained on the true can, reference) | 210 | 43/4, p=2.8e-9 |
+| R2S no augmentation | 98 | 13/86, p=2.3e-14 (much worse) |
+| R2S + per-axis scale aug U(0.65,1.1) (dev true/RGB ratio range) | 168 | 10/13, p=0.68 |
+- The RGB can mesh is 34-43% too large; a residual trained on it learns corrections for the wrong object. Scale randomisation removes
+  the damage but gives no gain. => The SAC-3 gain needs the true geometry during training: the residual corrects the perception error
+  feed-forward, which it cannot do for an object whose true shape it never experienced, from observations that do not reveal the error.
+- Next (M5e): give the actor an observation that reveals the true object at execution time -- coarse per-finger contact force
+  (--contact_obs; touch is what makes single policies generalise to unseen objects in Yin et al. 2023, Qi et al. 2023).
