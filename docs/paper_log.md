@@ -511,3 +511,11 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
 - M5b shape-clustered specialist k3 (64 cases, ranch's nearest cluster): ranch 212/256 vs base 223 (15/26, p=0.12) -- not better, trend worse.
   Paused the remaining specialists to first re-verify the RQ1 headline (SAC-3, can) under the seeded protocol (queue_verify_sac3.sh);
   specialists k2/k1/k0 resume after it.
+
+## 2026-10-27 M5b shape-clustered specialist k3 (ranch's nearest cluster, 64 cases)
+- Training success 0.45 (generalist SAC-12: 0.31) but held-out ranch 212/256 vs base 223 (wins 15 / losses 26, p=0.12, worse direction).
+- Failures: withdraw_no_finger_contact base 14 -> 25. Note ranch's RGB code fell in the "small objects" cluster (mean 11 cm long) although
+  ranch is a 15-17 cm bottle: the standardised code weighs the 16 slice widths over the length.
+- Every residual so far adds withdraw-contact failures on ranch (base 14, SAC-12 21, k3 25). Next (M5c): residual masked to zero from
+  release on (scripted release/withdraw, as the fixed release transition in arXiv 2609.19962): a) SAC-12 with the mask at test time,
+  b) SAC-13 trained with the mask.

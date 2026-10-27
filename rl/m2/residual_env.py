@@ -84,7 +84,7 @@ def shape_descriptor(pts):
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
                  obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs', stagger=True,
-                 shape_aug=None, geom_obs=False, shape_obs=False):
+                 shape_aug=None, geom_obs=False, shape_obs=False, post_mask=False):
         # One or several cases (nominal dirs). With several, env i runs case i % C: a different object USD, start pose,
         # place goal and nominal per case; everything scene-level (gripper gains, solver, acceptance, phases) must agree.
         self.case_dirs = [Path(c) for c in (case_dir if isinstance(case_dir, (list, tuple)) else [case_dir])]
@@ -235,6 +235,9 @@ class ResidualEnv(VecEnv):
         # PLANNING mesh only -- the RGB mesh on RGB cases, the perturbed plan mesh on training cases (ResDex / Huang 2021:
         # a geometry code the policy can also perceive at test time).
         self.shape_obs = shape_obs
+        # post_mask (M5c): residual forced to zero from release on; the release/withdraw stays the scripted retreat (hybrid
+        # residual RL with a fixed release transition, arXiv 2609.19962), the residual only corrects reach/grasp/carry/place.
+        self.post_mask = post_mask
         if shape_obs:
             desc = []
             for c, m_, h in zip(self.case_dirs, metas, hulls):
@@ -504,7 +507,13 @@ class ResidualEnv(VecEnv):
             kk = torch.minimum(self.k.clamp(min=0), self.Tn - 1)
             nom = self.cmd[self.case_of_env, kk]
             nom_p, nom_q = nom[:, :3], nom[:, 3:]
-            shift = d_pos
+            if self.post_mask:
+                pm = (~self.is_post[self.phase[self.case_of_env, kk]]).float()
+                shift = d_pos * pm[:, None]
+                dq_i = quat_from_angle_axis(ang * pm, axis)
+                dw_i = d_w * pm
+            else:
+                shift, dq_i, dw_i = d_pos, d_q, d_w
             if self.retarget:
                 shift = shift + self.retarget_shift * self.retarget_w[self.case_of_env, kk][:, None]
             if self.retarget in ('se2', 'se2r'):
@@ -515,7 +524,7 @@ class ResidualEnv(VecEnv):
                 c0 = self.init_pose[:, :3]
                 nom_p = quat_apply(qz, nom_p - c0) + c0
                 nom_q = quat_mul(qz, nom_q)
-            tcp_cmd = torch.cat([nom_p + shift, quat_mul(d_q, nom_q)], 1)
+            tcp_cmd = torch.cat([nom_p + shift, quat_mul(dq_i, nom_q)], 1)
             hand_cmd = torch.cat(combine_frame_transforms(tcp_cmd[:, :3], tcp_cmd[:, 3:], -self.tcp_off, self.ident), 1)
             hpos_b, hquat_b, _, _ = self._tcp_actual()
             self.ik.set_command(hand_cmd)
@@ -528,7 +537,7 @@ class ResidualEnv(VecEnv):
                 pre = self.is_pre[self.phase[self.case_of_env, kk]] & (self.retarget_wrot[self.case_of_env, kk] > 0)
                 self.rot_off |= out_of_range & pre
             self.robot.set_joint_position_target(torch.clamp(target, lim[..., 0], lim[..., 1]), joint_ids=self.arm_ids)
-            w = torch.clamp(self.width[self.case_of_env, kk] + d_w, 0, GRIPPER_MAX_WIDTH_M)
+            w = torch.clamp(self.width[self.case_of_env, kk] + dw_i, 0, GRIPPER_MAX_WIDTH_M)
             closed = 1.0 - w / GRIPPER_MAX_WIDTH_M
             self.robot.set_joint_position_target((closed * GRIPPER_CLOSED_JOINT_RAD)[:, None], joint_ids=self.grip_id)
             self.scene.write_data_to_sim()

@@ -23,6 +23,7 @@ parser.add_argument('--nominal_root', type=Path, default=Path('artifacts/m1_b0/n
 parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--video', action='store_true')
 parser.add_argument('--no_obs_noise', action='store_true')
+parser.add_argument('--post_mask', action='store_true', help='residual zero from release on')
 parser.add_argument('--shape_obs', action='store_true', help='policy trained with the planning-mesh shape code')
 parser.add_argument('--geom_obs', action='store_true', help='policy trained with the object bounding-box observation')
 parser.add_argument('--dump_actions', action='store_true', help='save per-step tanh actions, phase and gripper width to actions.npz (mechanism analysis)')
@@ -53,7 +54,7 @@ def main():
     pert = sample_perturbations(args.num_envs, args.perturb, args.seed, size_rand)   # same seed/protocol as b0_eval
     env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb=args.perturb,
                       video=args.video, residual=(args.checkpoint or args.sac_checkpoint) is not None, obs_noise=not args.no_obs_noise,
-                      fixed_pert=pert, early_term=False, retarget=args.retarget, stagger=False, geom_obs=args.geom_obs, shape_obs=args.shape_obs)
+                      fixed_pert=pert, early_term=False, retarget=args.retarget, stagger=False, geom_obs=args.geom_obs, shape_obs=args.shape_obs, post_mask=args.post_mask)
     if env.num_cases > 1:
         raise ValueError('eval scores one case per run (final checks are read at the last step); pass a single --case')
     policy = None
