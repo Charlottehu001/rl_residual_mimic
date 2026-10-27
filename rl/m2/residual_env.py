@@ -247,6 +247,11 @@ class ResidualEnv(VecEnv):
                 elif tdir and (Path(tdir) / 'object_mesh_metric.npz').exists():
                     z = np.load(Path(tdir) / 'object_mesh_metric.npz')
                     pts = _surface(trimesh.Trimesh(z['vertices'], z['faces'], process=False))
+                elif m_.get('nominal_source') == 'gt':
+                    # ideal-perception arm: the nominal was planned on the object's own mesh (the USD), so that is the planning mesh
+                    st = Usd.Stage.Open(str(c / m_['object']['usda'])); um = UsdGeom.Mesh(st.GetPrimAtPath('/Object/Mesh'))
+                    V = np.array(um.GetPointsAttr().Get()); Fi = np.array(um.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)
+                    pts = _surface(trimesh.Trimesh(V, Fi, process=False))
                 else:
                     raise ValueError(f'shape_obs: no planning mesh for {c}')
                 desc.append(shape_descriptor(pts))
