@@ -531,3 +531,8 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
 - Specialist k2 (can's cluster, 77 cases) on dev can s0-1: 79/128 vs base B1-se2r 86/128 (wins 4 / losses 11, p=0.12). The
   single-object SAC-3 (210/256 vs 171/256 on can) is not reproduced by a 77-case cluster specialist: shape clusters are too coarse
   for the object-specific correction. Specialists k1/k0 stopped (deprioritised) to run M5c.
+
+## 2026-10-27 M5c-a: SAC-12 with the residual masked from release on (test-time only)
+- ranch s0-3: 219/256 vs base 223 (wins 19 / losses 23, p=0.64); unmasked SAC-12 227. withdraw_no_finger_contact fails 22 (unmasked 21,
+  base 14). Zeroing the residual during release/withdraw does NOT remove the extra withdraw contacts: they are caused by the state the
+  residual leaves at release (bottle pose in the hand / tilted placement; cf. close-up env 4), not by residual motion while withdrawing.
