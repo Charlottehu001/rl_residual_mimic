@@ -34,6 +34,7 @@ parser.add_argument('--max_std', type=float, default=0.15)
 parser.add_argument('--min_std', type=float, default=0.05)
 parser.add_argument('--checkpoint_interval', type=int, default=500)
 parser.add_argument('--shape_aug', default=None, help='lo,hi: per-axis object scale augmentation (training only), e.g. 0.85,1.2')
+parser.add_argument('--shape_obs', action='store_true', help='pose-free shape code of the planning mesh (M5)')
 parser.add_argument('--geom_obs', action='store_true', help='object bounding-box observation (planning + noisy true extents)')
 parser.add_argument('--bc_alpha', type=float, default=2.5, help='TD3+BC actor loss (SACBC) when > 0: -alpha*Q/mean|Q| + ||mu||^2; 0 = plain skrl SAC')
 args, remaining = parser.parse_known_args()
@@ -62,7 +63,7 @@ def main():
     env = ResidualEnv(cases if len(cases) > 1 else cases[0], args.num_envs, device, seed=args.seed, perturb='random',
                       reward_terms=args.reward_terms.split(',') if args.reward_terms else None, reward_scale=args.reward_scale,
                       dense_mode=args.dense_mode, retarget=args.retarget,
-                      shape_aug=tuple(float(x) for x in args.shape_aug.split(',')) if args.shape_aug else None, geom_obs=args.geom_obs)
+                      shape_aug=tuple(float(x) for x in args.shape_aug.split(',')) if args.shape_aug else None, geom_obs=args.geom_obs, shape_obs=args.shape_obs)
     wenv = ResidualSkrlWrapper(env)
     print(f'env ready: cases={env.case_ids} envs/case={[int((env.case_of_env == c).sum()) for c in range(env.num_cases)]}', flush=True)
     print(f'env ready: T={env.T}, {env.max_episode_length} policy steps, obs {wenv.observation_space.shape} state {wenv.state_space.shape}', flush=True)

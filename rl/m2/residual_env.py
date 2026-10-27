@@ -57,10 +57,34 @@ ACTION_SMOOTH = 0.5      # applied = 0.5*previous applied + 0.5*tanh(a): first-o
 DELTA_GAIN = 5.0         # rev.3 'delta' mode: dense terms become K*(phi_t - phi_{t-1}) (potential-based shaping)
 
 
+N_SLICE = 8
+
+
+def _surface(mesh, n=4000):
+    np.random.seed(0)   # fixed sample per mesh
+    return trimesh.sample.sample_surface(mesh, n)[0]
+
+
+def shape_descriptor(pts):
+    """Pose-free shape code of a point sample (decimetres): PCA axes sorted by extent, sign fixed by the third moment
+    (the heavier end positive), then the 3 extents + the cross-section widths along the 2nd/3rd axes in N_SLICE slices of
+    the 1st axis (empty slice = 0). 3 + 2 * N_SLICE numbers."""
+    P = pts - pts.mean(0)
+    w, v = np.linalg.eigh(np.cov(P.T)); Q = P @ v[:, ::-1]
+    Q *= np.where(np.mean(Q ** 3, 0) < 0, -1., 1.)
+    lo, hi = Q.min(0), Q.max(0)
+    edges = np.linspace(lo[0], hi[0], N_SLICE + 1)
+    sl = []
+    for i in range(N_SLICE):
+        m = (Q[:, 0] >= edges[i]) & (Q[:, 0] <= edges[i + 1])
+        sl += [np.ptp(Q[m, 1]) if m.sum() > 2 else 0., np.ptp(Q[m, 2]) if m.sum() > 2 else 0.]
+    return np.concatenate([hi - lo, sl]) * 10
+
+
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
                  obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs', stagger=True,
-                 shape_aug=None, geom_obs=False):
+                 shape_aug=None, geom_obs=False, shape_obs=False):
         # One or several cases (nominal dirs). With several, env i runs case i % C: a different object USD, start pose,
         # place goal and nominal per case; everything scene-level (gripper gains, solver, acceptance, phases) must agree.
         self.case_dirs = [Path(c) for c in (case_dir if isinstance(case_dir, (list, tuple)) else [case_dir])]
@@ -204,6 +228,23 @@ class ResidualEnv(VecEnv):
         true_ext = torch.tensor(np.stack([_ext(h) for h in hulls]), device=device, dtype=torch.float32)[self.case_of_env]
         self.true_ext = true_ext * self.size_scale3.sort(1, descending=True).values.mean(1, keepdim=True)
         self.ext_noise = torch.ones(n, 3, device=device)
+        # Shape observation (M5; replaces geom_obs, which leaked the simulator's true extents): a pose-free descriptor of the
+        # PLANNING mesh only -- the RGB mesh on RGB cases, the perturbed plan mesh on training cases (ResDex / Huang 2021:
+        # a geometry code the policy can also perceive at test time).
+        self.shape_obs = shape_obs
+        if shape_obs:
+            desc = []
+            for c, m_, h in zip(self.case_dirs, metas, hulls):
+                tdir = (m_.get('perception') or {}).get('track_dir')
+                if (c / 'plan_mesh.glb').exists():
+                    pts = _surface(trimesh.load(c / 'plan_mesh.glb', force='mesh'))
+                elif tdir and (Path(tdir) / 'object_mesh_metric.npz').exists():
+                    z = np.load(Path(tdir) / 'object_mesh_metric.npz')
+                    pts = _surface(trimesh.Trimesh(z['vertices'], z['faces'], process=False))
+                else:
+                    raise ValueError(f'shape_obs: no planning mesh for {c}')
+                desc.append(shape_descriptor(pts))
+            self.shape_desc = torch.tensor(np.stack(desc), device=device, dtype=torch.float32)[self.case_of_env]
         if video:
             cam = scene['tiled_camera']
             eye = torch.tensor([1.30, .75, .65], device=device).repeat(n, 1) + self.origins
@@ -432,6 +473,8 @@ class ResidualEnv(VecEnv):
                             est_p, est_q, obj_in_tcp_p, obj_in_tcp_q, hint, phase_1h, tfrac, self.prev_action], 1)
         if self.geom_obs:
             policy = torch.cat([policy, self.plan_ext * 10, self.true_ext * self.ext_noise * 10], 1)   # decimetres
+        if self.shape_obs:
+            policy = torch.cat([policy, self.shape_desc], 1)
         f = self.contact.data.force_matrix_w[:, 0]
         fn = torch.linalg.vector_norm(f, dim=-1)
         ov = self.obj.data.root_vel_w
