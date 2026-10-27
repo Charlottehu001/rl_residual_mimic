@@ -541,3 +541,13 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
 - Summary of M5 (all paired, reproducible protocol): no residual variant beats the B1-se2r base on held-out ranch (223/256, 87%):
   SAC-12 227, k3 specialist 212, SAC-12+mask 219, SAC-13 210. The single-object SAC-3 gain on its own object stands (p=2.8e-9).
   The held-out test has one usable object with a strong base (33 failures left); more held-out objects that pass perception are needed.
+
+## 2026-10-27 Held-out perception repair attempts (post-hoc, none adopted) and M6 plan
+- OJ carton (camera v1.2 nominal, 0/192): planner rejected every side approach (tilt 90/75/60/45 x 19 raises: gripper-object collision
+  at the grasp pose; 73.8 mm span vs 85 mm open gripper) and settled on 30 deg tilt, 9 cm raise: pads on the gable fin (true span
+  15.9 mm, 174 mm above the bottom of a 194 mm carton). RGB mesh and CAD agree in the sim world (centroids < 1 cm).
+- Tried, reverted: (a) antipodal closing-line rule (friction cone mu=0.5): OJ width unchanged (26.9 -> 28.7 mm), can lost every axis;
+  (b) joint tilt x rotation x raise search: identical grasps on all cases (only one rotation fits the width), eraser/mouse/tomato still
+  miss. OJ is at the 85 mm gripper's limit; not fixable by planning rules.
+- M6 (next): RQ-U under ideal perception (labelled GT arm, charter RQ-P axis): GT nominals of the 5 held-out objects, base vs frozen
+  SAC-12 vs SAC-14 (97 demos, no planning error), 4 seeds x 64 each.
