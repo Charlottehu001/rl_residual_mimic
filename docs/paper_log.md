@@ -566,3 +566,6 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
   feed-forward, which it cannot do for an object whose true shape it never experienced, from observations that do not reveal the error.
 - Next (M5e): give the actor an observation that reveals the true object at execution time -- coarse per-finger contact force
   (--contact_obs; touch is what makes single policies generalise to unseen objects in Yin et al. 2023, Qi et al. 2023).
+- OJ close-up (artifacts/m2/closeup/oj_fh12_base_s0, base B1-se2r, 16 envs): 0/16, all fail lift/hold. Video: the pads pinch the gable
+  fin, the carton is lifted hanging from the fin, then slips out during transport and falls flat (hold_min_bottom ~0, drift 0.3-0.9 m).
+  Confirms the planning diagnosis (gripper-limit side grasp rejected -> fin grasp).
