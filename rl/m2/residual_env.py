@@ -113,6 +113,9 @@ class ResidualEnv(VecEnv):
                         decimation=DECIMATION, stagger=stagger, obs_noise=OBS_NOISE if obs_noise else None)
         dt = self.dt = meta['physics_dt']
         self.gen = np.random.default_rng(seed)
+        # observation-noise RNG of its own, seeded: the same seed gives the same per-episode pose-estimate bias and per-step
+        # jitter in every run (base and residual evals were drawing these from the unseeded global torch RNG)
+        self.obs_gen = torch.Generator(device=device).manual_seed(int(seed) + 999)
         self.fixed_pert = fixed_pert
         self.early_term = early_term   # eval: run every env to the end, score like b0_eval
         # B1 baseline: shift the nominal TCP by the *estimated* initial object XY offset (no RL). The shift is full
@@ -396,9 +399,9 @@ class ResidualEnv(VecEnv):
         self.episode_length_buf[ids] = 0
         self.prev_action[ids] = 0
         self.phi_valid[ids] = False
-        self.obs_bias[ids, :3] = torch.randn(n, 3, device=dev) * OBS_NOISE['pos_bias_m']
-        self.obs_bias[ids, 3] = torch.randn(n, device=dev) * OBS_NOISE['yaw_bias_rad']
-        self.ext_noise[ids] = 1 + 0.05 * torch.randn(n, 3, device=dev) if self.use_obs_noise else 1
+        self.obs_bias[ids, :3] = torch.randn(n, 3, device=dev, generator=self.obs_gen) * OBS_NOISE['pos_bias_m']
+        self.obs_bias[ids, 3] = torch.randn(n, device=dev, generator=self.obs_gen) * OBS_NOISE['yaw_bias_rad']
+        self.ext_noise[ids] = 1 + 0.05 * torch.randn(n, 3, device=dev, generator=self.obs_gen) if self.use_obs_noise else 1
         if self.retarget:
             if self.retarget_shift is None:
                 self.retarget_shift = torch.zeros(self.num_envs, 3, device=dev)
@@ -446,8 +449,8 @@ class ResidualEnv(VecEnv):
         hpos_b, hquat_b, tp, tq = self._tcp_actual()
         # noisy object pose estimate (actor): per-episode bias + per-step jitter in position and yaw
         if self.use_obs_noise:
-            est_p = lp + self.obs_bias[:, :3] + torch.randn(n, 3, device=dev) * OBS_NOISE['pos_jitter_m']
-            yaw = self.obs_bias[:, 3] + torch.randn(n, device=dev) * OBS_NOISE['yaw_jitter_rad']
+            est_p = lp + self.obs_bias[:, :3] + torch.randn(n, 3, device=dev, generator=self.obs_gen) * OBS_NOISE['pos_jitter_m']
+            yaw = self.obs_bias[:, 3] + torch.randn(n, device=dev, generator=self.obs_gen) * OBS_NOISE['yaw_jitter_rad']
             est_q = quat_mul(quat_from_euler_xyz(torch.zeros_like(yaw), torch.zeros_like(yaw), yaw), lq)
         else:
             est_p, est_q = lp, lq

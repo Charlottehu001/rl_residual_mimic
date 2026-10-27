@@ -12,6 +12,20 @@ export OMNI_KIT_ACCEPT_EULA=YES
 P=~/miniconda3/envs/isaaclab/bin/python; D=artifacts/m5_data; N=artifacts/m3_rgb/nominal_rgb_v14
 ts() { date -u +%H:%M:%S; }
 
+exec 9>artifacts/m3_rgb/.gpu.lock; flock 9
+# determinism: observation noise now has its own seeded RNG; repeat the base twice per physics setting and keep the first
+# setting whose two runs agree episode by episode (DET=0 default PhysX, DET=1 PhysX enhanced determinism)
+agree() { python3 -c "import json,sys;a,b=(json.load(open(f'$1_r{k}/per_env.json')) for k in (1,2));n=sum(x['success']==y['success'] for x,y in zip(a,b));print('[m5] agreement',n,'/',len(a));sys.exit(n!=len(a))"; }
+DET=1
+for d in 0 1; do
+  for k in 1 2; do
+    o=artifacts/m2/repeat/seeded_det${d}_ranch_s1_r$k; [ -e $o/summary.json ] && continue; rl/m2/isaac_gap.sh
+    PHYSX_DET=$d timeout -s KILL 2400 $P -m rl.m2.eval --case bottle_ranch__fh --nominal_root $N --retarget se2r --perturb random --seed 1 --num_envs 64 --output $o --headless > $o.log 2>&1
+    echo "[m5] det$d r$k $(grep -a '"success_rate"' $o.log)"
+  done
+  if agree artifacts/m2/repeat/seeded_det${d}_ranch_s1; then DET=$d; break; fi
+done
+export PHYSX_DET=$DET; echo "[m5] PHYSX_DET=$PHYSX_DET $(ts)"
 echo "[m5] wait download $(ts)"
 until grep -q DL_DONE $D/dl.log; do sleep 60; done
 echo "[m5] index $(ts)"
@@ -76,15 +90,6 @@ for c in ('can_soup__fh', 'bottle_bbq__fh', 'carton_milk__fh'):
 print('[m5] training cases', len(list(T.iterdir())), 'demos', len(by))
 EOF
 
-exec 9>artifacts/m3_rgb/.gpu.lock; flock 9
-DET=0
-python3 - <<'EOF' && DET=1
-import json, sys
-a, b = (json.load(open(f'artifacts/m2/repeat/det_base_ranch_s1_rep{k}/per_env.json')) for k in (1, 2))
-same = sum(x['success'] == y['success'] for x, y in zip(a, b)); print('[m5] determinism agreement', same, '/', len(a))
-sys.exit(0 if same == len(a) else 1)
-EOF
-export PHYSX_DET=$DET; echo "[m5] PHYSX_DET=$PHYSX_DET $(ts)"
 E=artifacts/m2/eval_m5; mkdir -p $E
 ev() {  # out, then eval args
   local o=$1; shift; [ -e $o/summary.json ] && return; rl/m2/isaac_gap.sh
