@@ -575,3 +575,9 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
   grasp on a parallel gripper fails on unseen objects even with perfect perception (embodiment gap).
 - SAC-12 (trained with simulated perception error) frozen: ranch 2, OJ 1, others 0 (3/1280): no transfer.
 - SAC-14 (same recipe, 228 cases from 97 demos WITHOUT planning error + 3 dev GT nominals) training started 18:04 UTC.
+- SAC-14 (oracle arm, no-error training set) frozen on the 5 held-out GT nominals: ranch 6/256, OJ/tomato/eraser/mouse 0 (6/1280) vs
+  base 7/1280 (wins 2 / losses 3, p=1). No transfer even with perfect perception and matched training conditions.
+- Reading: on unseen objects the replayed human grasp fails at lift in almost every episode; the bounded residual (small corrections
+  around the nominal, Policy Decorator) cannot turn a base that never lifts into one that does. A residual needs a base with a reasonable
+  success rate (Policy Decorator, ICLR 2025) -- true on the dev objects (SAC-3: 67% -> 82%) and on RGB ranch (87%, little room), false
+  on the oracle held-out set (0.5%).
