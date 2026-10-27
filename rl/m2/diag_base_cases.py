@@ -14,6 +14,8 @@ parser.add_argument('--retarget', default='se2r')
 parser.add_argument('--num_envs', type=int, default=256)
 parser.add_argument('--seed', type=int, default=0)
 parser.add_argument('--out', type=Path, required=True)
+parser.add_argument('--sac_checkpoint', default=None, help='evaluate this residual instead of the zero residual (same episodes per seed)')
+parser.add_argument('--shape_obs', action='store_true')
 args, remaining = parser.parse_known_args()
 sys.argv = [sys.argv[0], *remaining]
 from franka_robotiq_env import isaac_ros2_control as control  # noqa: E402
@@ -27,14 +29,20 @@ from rl.m2.residual_env import ResidualEnv  # noqa: E402
 
 def main():
     cases = sorted(p for p in args.root.iterdir() if (p / 'meta.json').exists())
-    env = ResidualEnv(cases, args.num_envs, device, seed=args.seed, perturb='random', residual=False,
-                      early_term=False, retarget=args.retarget, stagger=False)
-    env.reset()
+    env = ResidualEnv(cases, args.num_envs, device, seed=args.seed, perturb='random', residual=args.sac_checkpoint is not None,
+                      early_term=False, retarget=args.retarget, stagger=False, shape_obs=args.shape_obs)
+    obs, _ = env.reset()
     z = torch.zeros(env.num_envs, env.num_actions, device=device)
+    policy = None
+    if args.sac_checkpoint:
+        from rl.m2.sac_common import load_sac_policy
+        policy = load_sac_policy(args.sac_checkpoint, env, device)
     done = torch.zeros(env.num_envs, dtype=torch.bool, device=device)
     rec = {}
     for _ in range(env.max_episode_length + 5):
-        _, _, d, extras = env.step(z)
+        with torch.inference_mode():
+            a = policy(obs) if policy is not None else z
+        obs, _, d, extras = env.step(a)
         new = extras['time_outs'] & ~done
         if new.any():
             ids = extras['time_outs'].nonzero(as_tuple=False).flatten()
