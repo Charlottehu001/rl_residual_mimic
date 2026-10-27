@@ -551,3 +551,6 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
   miss. OJ is at the 85 mm gripper's limit; not fixable by planning rules.
 - M6 (next): RQ-U under ideal perception (labelled GT arm, charter RQ-P axis): GT nominals of the 5 held-out objects, base vs frozen
   SAC-12 vs SAC-14 (97 demos, no planning error), 4 seeds x 64 each.
+- LABEL: every M6 result is the IDEAL-PERCEPTION (ORACLE) ARM: GT nominals, and the shape code on those cases is computed from the
+  true object mesh (USD fallback, active only when meta.nominal_source == 'gt'; RGB cases without a planning mesh still raise).
+  M6 numbers are never mixed into RGB-arm results.
