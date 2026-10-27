@@ -19,8 +19,8 @@ bs = [sum(e['success'] for e in B[s]) for s in range(4)]; rs = [sum(e['success']
 a1.bar(x - w / 2 - .01, bs, w, color=BASE, label='底座 B1-se2（无残差）'); a1.bar(x + w / 2 + .01, rs, w, color=RES, label='底座 + 残差 SAC-3')
 for i in range(4):
     a1.text(x[i] - w / 2, bs[i] + 1, bs[i], ha='center', fontsize=9, color=INK2); a1.text(x[i] + w / 2, rs[i] + 1, rs[i], ha='center', fontsize=9, color=INK)
-a1.set_xticks(x, [f'种子 {s}' for s in range(4)]); a1.set_ylim(0, 72); a1.set_ylabel('严格成功回合（每种子 64）', color=INK2, fontsize=9)
-a1.grid(axis='y', color=GRID); a1.legend(frameon=False, fontsize=9, labelcolor=INK2, loc='lower right')
+a1.set_xticks(x, [f'种子 {s}' for s in range(4)]); a1.set_ylim(0, 82); a1.set_ylabel('严格成功回合（每种子 64）', color=INK2, fontsize=9)
+a1.grid(axis='y', color=GRID); a1.legend(frameon=False, fontsize=9, labelcolor=INK2, loc='upper left', ncol=2)
 a1.set_title(f'can：{sum(rs)}/256 vs {sum(bs)}/256（赢 43 / 输 4，p=2.8e-9）', loc='left', fontsize=11, color=INK)
 def fc(D):
     c = collections.Counter()
