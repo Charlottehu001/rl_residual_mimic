@@ -620,3 +620,7 @@ residual then fits a moderate number of cases (fit first, generalise second).
 - M8 stopped at step 2530 of case o14_c2030 (2048 envs): training success plateau 0.55 and residual |a| 0.037 -- identical to the
   256-env M7 run (0.55, 0.038). 8-16x more data per case converges to the same near-zero residual: the limit is not data but the
   objective (TD3+BC pull towards zero dominates). Next M9: same case, bc_alpha 10 and 0 (plain SAC on the bounded residual).
+- "M9" (exploration series, not a charter milestone): case o14_c2030 (base 81/128), SAC-3 recipe with bc_alpha 10 -> 82/128 (3/2, p=1);
+  bc_alpha 0 -> 63/128 (20/38, p=0.025, worse). With M7 (2.5 -> 80) this is the third same-direction variant without a gain:
+  STOP-LOSS per AGENTS.md first principle. The exploration series ("M5".."M9" labels in this log are exploration-series names, not
+  charter milestones M0-M5) is closed. All held-out ranch evaluations in this series are post-hoc and not part of the RQ-U conclusion.
