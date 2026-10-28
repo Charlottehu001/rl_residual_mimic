@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 d, tiles, out = sys.argv[1], [int(t) for t in sys.argv[2].split(',')], sys.argv[3]
+LAB = dict(zip(('base', 'res'), (sys.argv[4].split(',') if len(sys.argv) > 4 else ['底座 B1-se2r', '残差 SAC-11'])))
 F = ImageFont.truetype('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', 15)
 pe = {k: json.load(open(f'{d}/{k}/per_env.json')) for k in ('base', 'res')}
 rd = {k: iio.get_reader(f'{d}/{k}/grid16.mp4') for k in ('base', 'res')}
@@ -18,7 +19,7 @@ for fb, fr in zip(rd['base'], rd['res']):
         for k, f in (('base', fb), ('res', fr)):
             im = Image.fromarray(f[r * 240:(r + 1) * 240, c * 320:(c + 1) * 320]).resize((480, 360))
             e = pe[k][t]; ok = e['success']
-            lab = f"{'底座 B1-se2r' if k == 'base' else '残差 SAC-11'}  #{t}  {'成功' if ok else '失败'}"
+            lab = f"{LAB[k]}  #{t}  {'成功' if ok else '失败'}"
             if not ok:
                 bad = [x[6:] for x, v in e.items() if x.startswith('check_') and not v]
                 lab += ': ' + ', '.join(bad[:2])
