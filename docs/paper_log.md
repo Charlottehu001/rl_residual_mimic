@@ -617,3 +617,6 @@ residual then fits a moderate number of cases (fit first, generalise second).
   with the same recipe/budget: the first bottleneck is RL optimisation itself, not pooling.
 - Env-count probe (rl/m2/scale_probe.sh, 30 cases, 300 steps): 1024 envs 164 s / 6.7 GB, 2048 envs 188 s / 9.5 GB (incl. ~75 s Kit
   start-up) -> ~10-12x the transitions per hour of 256 envs. M8: the same specialists at 2048 envs, 9000 steps (16x data per case).
+- M8 stopped at step 2530 of case o14_c2030 (2048 envs): training success plateau 0.55 and residual |a| 0.037 -- identical to the
+  256-env M7 run (0.55, 0.038). 8-16x more data per case converges to the same near-zero residual: the limit is not data but the
+  objective (TD3+BC pull towards zero dominates). Next M9: same case, bc_alpha 10 and 0 (plain SAC on the bounded residual).
