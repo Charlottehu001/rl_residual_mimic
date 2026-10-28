@@ -598,3 +598,13 @@ Data budget per object explains it: SAC-3 (one case) saw 256 envs x 4500 steps ~
 SAC-12 saw 256 x 12000 ~ 3.1M transitions over 213 cases ~ 14k per case (~80x less). ResDex reaches its multi-object result with
 ~11k envs x 20k iterations per stage. Next: measure how far parallel envs can scale on this GPU (256 -> 1024/2048) and whether a pooled
 residual then fits a moderate number of cases (fit first, generalise second).
+
+## 2026-10-28 Fit vs generalisation diagnostic (traindiag) and M7 plan
+- Generalists on their OWN training cases, same seeded episodes, s0-1 x 256 envs: SAC-12 198/512 vs base 200/512 (wins 7 / losses 9,
+  p=0.80); SAC-14 221/512 vs base 225/512 (10 / 14, p=0.54). The many-case residuals did not learn to improve even the training
+  objects -- the problem is fitting, not (only) generalisation. Budget: 256 envs over 213-228 cases x 12000 steps ~ 15 episodes per
+  case, vs ~4000 for the single-case SAC-3 (can 171 -> 210/256, p=2.8e-9). Residual magnitudes are similar (|a| ~0.01), so the
+  generalist is not simply clamped to zero by BC.
+- SAC-15 (peer, contact_obs): ranch 223 vs 223, can 87 vs 86, bbq 64 vs 79 -- same pattern as SAC-12.
+- M7 (UniDexGrasp++ generalist-specialist, step 1): SAC-3 recipe specialists on 7 real-object demos of 4 objects (05, 10, 14, 25),
+  paired base vs specialist on each, s0-1 x 64. If specialists replicate SAC-3, step 2 distils them into one shape-conditioned policy.
