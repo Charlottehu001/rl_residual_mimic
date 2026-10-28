@@ -635,3 +635,41 @@ residual then fits a moderate number of cases (fit first, generalise second).
   closure in execution while the plan is centred. Hypothesis: far diagonal reach with ~45 deg yaw -> IK soft limits / se2r rot_off /
   TCP tracking error. Until checked, the M6 "embodiment gap even with perfect perception" reading is NOT established.
 - Check queued after the charter batch: B0 and B1-se2 (no rot fallback) on GT ranch s0-1, close-up video s0 (rl/m2/queue_gt_ranch_check.sh).
+
+## 2026-10-28 Charter batch v1 (rl/m2/charter_batch.sh; dev objects only; seeded, s0-3 x 64, paired McNemar vs B1-se2)
+
+### RGB 名义（两条感知线）
+
+| 物体 | B0 开环 | B1-se2 刚性重定向 | B1-se2 + 残差（vs B1：赢/输，p） |
+|---|---|---|---|
+| 汤罐 can | 63/256 (25%) | 171/256 (67%) | 210/256 (82%) · 43/4, p=2.8e-09 |
+| BBQ 瓶 | 42/256 (16%) | 158/256 (62%) | 148/256 (58%) · 31/41, p=0.29 |
+| 牛奶盒 | 0/256 (0%) | 0/256 (0%) | 0/256 (0%) · 0/0, p=1 |
+
+### GT 名义（理想感知对照组）
+
+| 物体 | B0 开环 | B1-se2 刚性重定向 | B1-se2 + 残差（vs B1：赢/输，p） |
+|---|---|---|---|
+| 汤罐 can | 66/256 (26%) | 204/256 (80%) | 221/256 (86%) · 19/2, p=0.00022 |
+| BBQ 瓶 | 61/256 (24%) | 178/256 (70%) | 179/256 (70%) · 14/13, p=1 |
+| 牛奶盒 | 19/256 (7%) | 57/256 (22%) | 125/256 (49%) · 70/2, p=1.1e-18 |
+
+### 章程 M5 消融（汤罐，RGB 名义）
+
+| 变体 | 成功（vs B1：赢/输，p） |
+|---|---|
+| 残差（主方案：无 mimic 项，有幅度惩罚） | 210/256 (82%) · 43/4, p=2.8e-09 |
+| + mimic 奖励 | 183/256 (71%) · 20/8, p=0.036 |
+| 去掉幅度惩罚 | 201/256 (79%) · 37/7, p=5.3e-06 |
+
+### 失败出在哪项检查（RGB 名义，256 回合中未通过的回合数）
+
+- 汤罐 can B1: withdraw_no_finger_contact 67, hold 65, lift 62, placed_within_30mm 62, carry_two_finger_95 62
+- 汤罐 can B1+残差: withdraw_no_finger_contact 33, hold 29, lift 25, placed_within_30mm 25, carry_two_finger_95 25
+- BBQ 瓶 B1: placed_within_30mm 83, withdraw_no_finger_contact 13, withdraw_axis_still 7, hold 7, withdraw_object_still 6
+- BBQ 瓶 B1+残差: placed_within_30mm 96, hold 12, withdraw_no_finger_contact 11, withdraw_object_still 7, withdraw_axis_still 7
+- 牛奶盒 B1: lift 256, placed_within_30mm 203, hold 202, release_drop 202, carry_two_finger_95 202
+- 牛奶盒 B1+残差: lift 256, placed_within_30mm 144, hold 142, release_drop 142, carry_two_finger_95 142
+
+图：artifacts/m2/charter_v1/fig_rq1.png
+- Videos: charter_v1/pair_rgb_can/can_rgb_base_vs_res.mp4, charter_v1/pair_gt_carton_milk/milk_gt_base_vs_res.mp4 (s0, same episodes).
