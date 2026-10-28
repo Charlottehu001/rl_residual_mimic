@@ -589,3 +589,12 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
 | can (dev, s0-1) | 87/128 | 87 | 86 | 5/4, p=1 |
 | bbq (dev, s0-1) | 64/128 | 66 | 79 | 14/29, p=0.03 (worse) |
 - Touch feedback changes nothing measurable; the pooled residual stays at the base on can/ranch and below it on bbq.
+
+## 2026-10-28 Train-case diagnostic (peer queue_traindiag.sh): fit vs generalisation
+Same seeded episodes on the residual's OWN training cases (rl/m2/diag_base_cases.py, s0-1, 256 envs each):
+- SAC-12 on train_cases_v12 (213 cases): 198/512 vs base 200/512.  SAC-14 on train_cases_v14gt: 221/512 vs base 225/512.
+=> The pooled residual does not beat the base even on the objects it was trained on: a FITTING failure, not a generalisation gap.
+Data budget per object explains it: SAC-3 (one case) saw 256 envs x 4500 steps ~ 1.15M transitions of its object and gained +15 pts;
+SAC-12 saw 256 x 12000 ~ 3.1M transitions over 213 cases ~ 14k per case (~80x less). ResDex reaches its multi-object result with
+~11k envs x 20k iterations per stage. Next: measure how far parallel envs can scale on this GPU (256 -> 1024/2048) and whether a pooled
+residual then fits a moderate number of cases (fit first, generalise second).
