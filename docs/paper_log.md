@@ -602,3 +602,18 @@ residual then fits a moderate number of cases (fit first, generalise second).
 ## 2026-10-28 M7 plan (follows the train-case diagnostic above)
 - M7 (UniDexGrasp++ generalist-specialist, step 1): SAC-3 recipe specialists on 7 real-object demos of 4 objects (05, 10, 14, 25),
   paired base vs specialist on each, s0-1 x 64. If specialists replicate SAC-3, step 2 distils them into one shape-conditioned policy.
+
+## 2026-10-28 M7 result (peer pipeline_m7.sh): SAC-3-recipe specialists on 7 real-object demos, se2r, seeded, s0-1
+| case | specialist | base | wins/losses |
+|---|---|---|---|
+| o10_c2029__v00 | 42/128 | 39/128 | 4/1 |
+| o14_c2030__v00 | 80/128 | 81/128 | 1/2 |
+| o05_c2124__v00 | 33/128 | 28/128 | 6/1 |
+| o25_c2723__v00 | 42/128 | 44/128 | 3/5 |
+| o14_c2619__v00 | 34/128 | 35/128 | 5/6 |
+| o25_c2936__v00 | 115/128 | 114/128 | 1/0 |
+| o10_c2171__v00 | 94/128 | 95/128 | 8/9 |
+- Pooled over the 7 cases: wins 28 / losses 24, exact McNemar p=0.68. The SAC-3 gain (can_fh) does NOT replicate per object
+  with the same recipe/budget: the first bottleneck is RL optimisation itself, not pooling.
+- Env-count probe (rl/m2/scale_probe.sh, 30 cases, 300 steps): 1024 envs 164 s / 6.7 GB, 2048 envs 188 s / 9.5 GB (incl. ~75 s Kit
+  start-up) -> ~10-12x the transitions per hour of 256 envs. M8: the same specialists at 2048 envs, 9000 steps (16x data per case).
