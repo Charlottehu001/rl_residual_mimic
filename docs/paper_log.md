@@ -581,3 +581,11 @@ Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). B
   around the nominal, Policy Decorator) cannot turn a base that never lifts into one that does. A residual needs a base with a reasonable
   success rate (Policy Decorator, ICLR 2025) -- true on the dev objects (SAC-3: 67% -> 82%) and on RGB ranch (87%, little room), false
   on the oracle held-out set (0.5%).
+
+## 2026-10-28 M5e / SAC-15 = SAC-12 + actor contact_obs (per-finger force, noisy), seeded, paired vs eval_m5/base_det0_*
+| object | SAC-15 | SAC-12 | base | SAC-15 wins/losses, p |
+|---|---|---|---|---|
+| ranch (held-out, s0-3) | 223/256 | 227 | 223 | 25/25, p=1 |
+| can (dev, s0-1) | 87/128 | 87 | 86 | 5/4, p=1 |
+| bbq (dev, s0-1) | 64/128 | 66 | 79 | 14/29, p=0.03 (worse) |
+- Touch feedback changes nothing measurable; the pooled residual stays at the base on can/ranch and below it on bbq.
