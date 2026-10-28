@@ -624,3 +624,14 @@ residual then fits a moderate number of cases (fit first, generalise second).
   bc_alpha 0 -> 63/128 (20/38, p=0.025, worse). With M7 (2.5 -> 80) this is the third same-direction variant without a gain:
   STOP-LOSS per AGENTS.md first principle. The exploration series ("M5".."M9" labels in this log are exploration-series names, not
   charter milestones M0-M5) is closed. All held-out ranch evaluations in this series are post-hoc and not part of the RQ-U conclusion.
+
+## 2026-10-28 Audit: ideal-perception ranch B1-se2r 7/256 vs RGB ranch 223/256 (CPU only; peer session; RQ-P validity check, no tuning)
+- Same object.usda / physics / acceptance; both nominals self-consistent (implied place pose vs init+displacement: GT 0.0 mm, RGB 3.9 mm);
+  both grasps on the true bottle (GT centred chord +-19.7 mm; RGB off-centre -24.5/+13.5 mm).
+- Differences: (a) start pose -- GT bottle upright, RGB arm applies the RGB rest pose to the CAD (~18 deg tilt); (b) approach direction --
+  GT diagonal (0.72,0.69,0) at (0.630,0.157) with ~45 deg wrist yaw, RGB ~+y at (0.544,0.079); (c) carry -- GT (-0.102,-0.262) m vs
+  RGB (-0.046,-0.135) m.
+- GT failures (eval_m6): first fail lift 161 / placed 83 / hold 4; hold_min_bottom median 1.7 cm; one-finger holds common -> off-axis
+  closure in execution while the plan is centred. Hypothesis: far diagonal reach with ~45 deg yaw -> IK soft limits / se2r rot_off /
+  TCP tracking error. Until checked, the M6 "embodiment gap even with perfect perception" reading is NOT established.
+- Check queued after the charter batch: B0 and B1-se2 (no rot fallback) on GT ranch s0-1, close-up video s0 (rl/m2/queue_gt_ranch_check.sh).
