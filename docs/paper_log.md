@@ -673,3 +673,11 @@ residual then fits a moderate number of cases (fit first, generalise second).
 
 图：artifacts/m2/charter_v1/fig_rq1.png
 - Videos: charter_v1/pair_rgb_can/can_rgb_base_vs_res.mp4, charter_v1/pair_gt_carton_milk/milk_gt_base_vs_res.mp4 (s0, same episodes).
+- GT-ranch check result (gt_ranch_check/, s0-1): B0 2/128, B1-se2 (no rot fallback) 2/128, same first failures (lift 68-75,
+  placed 44-55). So it is NOT se2r's rot_off. Close-up video s0 (gt_ranch_check/B1se2_s0/grid16.mp4, story2.png): the gripper never
+  reaches the bottle -- the arm moves to a different place and the bottle stays untouched. The GT held-out nominal's grasp (horizontal
+  approach along (0.72,0.69,0) with ~45 deg wrist yaw at the far-left reach) is not executed by the arm: a kinematic-reachability
+  failure of the nominal, not a perception or residual result. The M6 "embodiment gap even with perfect perception" reading is
+  WITHDRAWN; M6 numbers stand only as "GT held-out nominals are mostly unreachable as planned".
+- Literature fix direction (not done; would change the frozen planner): reachability-aware grasp selection (Vahrenkamp et al. 2013,
+  reachability maps; standard IK-feasibility filtering of grasp candidates). Stop-loss: no further digging on the held-out GT arm.
