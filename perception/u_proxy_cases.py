@@ -4,7 +4,8 @@ replica reconstructed from the robot's own observation before executing).
 For the top-K selected candidates (feasible + IK-reachable, best score first) this writes one simulation case each, in
 which the simulated object is the convex hull of the robot's merged depth cloud (perception/u_grasp_gen.py arm A) -- not the
 dataset CAD. rl.m2.eval then runs each case on a verification seed that is never used for reporting (seed 100), and
-perception/u_proxy_pick.py takes the candidate with the highest proxy success.
+perception/u_proxy_pick.py takes the candidate with the highest proxy success. The demo's own (human-rule) grasp is
+added as candidate 'kh', so the human demonstration competes with the grasp model on equal terms.
 
 usage (isaaclab env): python -m perception.u_proxy_cases CASE_DIR GRASP_JSON OUT_ROOT K
   -> OUT_ROOT/<case>__k<j>/ (nominal regrasped with candidate j, object.usda = hull of the observed cloud)
@@ -40,12 +41,17 @@ def main(case, gj, out_root, K):
     P = np.load(str(gj).replace('.json', '.pc.npy'))
     hull = trimesh.convex.convex_hull(P)
     hull.vertices = (hull.vertices - T0[:3, 3]) @ T0[:3, :3]        # world -> object frame of the simulated pose
+    # the human-demonstration grasp (the demo nominal's own grasp) competes as candidate 'h'
+    n = np.load(case / 'nominal.npz'); k = int(np.where(n['phase_id'] == meta['phases'].index('close'))[0][0])
+    t = n['tcp_command_base'][k]
+    T = np.concatenate([T, T_of(t[:3], t[3:])[None]])
+    picked.append(dict(i=len(T) - 1, conf=float('nan'), score=float('nan'), human_dist=0.0, source='human demo grasp'))
     for j, r in enumerate(picked):
-        out = out_root / f'{case.name}__k{j}'
+        out = out_root / (f'{case.name}__k{j}' if r.get('source') is None else f'{case.name}__kh')
         regrasp(case, out, T[r['i']], source=f'proxy-verification candidate {r["i"]}')
         G.write_usda(out / 'object.usda', hull)
         m = json.loads((out / 'meta.json').read_text())
-        m['case_id'] = f'{case.name}__k{j}'
+        m['case_id'] = out.name
         m['proxy'] = dict(candidate=r, object='convex hull of the merged robot-side depth cloud (no CAD)', cloud=str(gj))
         (out / 'meta.json').write_text(json.dumps(m, indent=2))
         print(out.name, 'cand', r['i'], 'conf', round(r['conf'], 3), 'score', round(r['score'], 3), flush=True)
