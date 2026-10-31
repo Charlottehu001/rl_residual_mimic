@@ -681,3 +681,23 @@ residual then fits a moderate number of cases (fit first, generalise second).
   WITHDRAWN; M6 numbers stand only as "GT held-out nominals are mostly unreachable as planned".
 - Literature fix direction (not done; would change the frozen planner): reachability-aware grasp selection (Vahrenkamp et al. 2013,
   reachability maps; standard IK-feasibility filtering of grasp candidates). Stop-loss: no further digging on the held-out GT arm.
+
+## 2026-11-01 RQ-U FINAL (charter M4): U-PIPELINE-v1, frozen (tag u-pipeline-v1, docs/freeze/U-PIPELINE-v1.md), run once
+Held-out objects, B1-se2, seeds 0-3 x 64, paired episodes (U-pipeline vs the human-rule nominal on the same motion):
+| arm | object | human-rule grasp | U-pipeline | wins/losses | exact McNemar p |
+|---|---|---|---|---|---|
+| RGB | ranch bottle | 172/256 (67%) | 107/256 (42%) | 12/77 | 9e-13 (worse) |
+| RGB | OJ carton | 0/256 | 33/256 (13%) | 33/0 | 2.3e-10 |
+| oracle (GT motion) | ranch bottle | 6/256 (2%) | 164/256 (64%) | 162/4 | 6.7e-43 |
+| oracle | tomato can | 0/256 | 246/256 (96%) | 246/0 | 1.8e-74 |
+| oracle | mouse | 0/256 | 256/256 (100%) | 256/0 | 1.7e-77 |
+| oracle | OJ carton | 0/256 | 0/256 | 0/0 | - |
+| oracle | eraser | 0/256 | 0/256 | 0/0 | - |
+- Unseen objects with a non-zero, significant success under the frozen pipeline: 4 of 7 object-arms (RGB: OJ; oracle: ranch,
+  tomato, mouse). Worse than the human rule on 1 (RGB ranch: proxy picked k4 at 53% vs the human grasp at 53%, tie broken
+  toward the earlier candidate; on the real object the human grasp was better -- a tie-break weakness of the frozen picker).
+- Zero for OJ (oracle) and eraser: no GraspGenX candidate passed feasibility + IK on these GT motions; only the human grasp
+  was rehearsed and it failed (0% proxy and real).
+- Infrastructure note: the first launch created no output directories and ran no simulation (log kept as
+  artifacts/rqu_final_launch1_nodirs.log); fixed in 5cdb3fe without touching the pipeline, then run once.
+- Figures: artifacts/rqu_final/fig_rqu.png, artifacts/rqu_final/story_unseen.png; videos artifacts/rqu_final/eval/U_*_s0/grid16.mp4.
