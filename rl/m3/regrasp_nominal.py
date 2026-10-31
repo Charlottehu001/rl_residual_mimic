@@ -26,8 +26,8 @@ def T_of(p, q_wxyz):
     return G.Tm(Rotation.from_quat([q_wxyz[1], q_wxyz[2], q_wxyz[3], q_wxyz[0]]).as_matrix(), np.asarray(p))
 
 
-def regrasp(src, out, T_grasp_new, source):
-    src, out = Path(src), Path(out)
+def regrasp(src, out, T_grasp_new, source, write=True):
+    src = Path(src); out = Path(out) if out is not None else None
     meta = json.loads((src / 'meta.json').read_text())
     n = np.load(src / 'nominal.npz')
     tcp, ph, width = n['tcp_command_base'], n['phase_id'], n['gripper_width_m']
@@ -56,6 +56,8 @@ def regrasp(src, out, T_grasp_new, source):
         assert len(ks) == len(S), (name, len(ks), len(S))
         Tnew[ks] = S
     Tnew[ph == idx['observe_clear']] = T_out
+    if not write:
+        return Tnew, ph, idx
     out.mkdir(parents=True, exist_ok=True)
     for f in ('object.usda', 'plan.json'):
         if (src / f).exists():

@@ -4,9 +4,9 @@ Filters (standard grasp-candidate feasibility screening; no per-object tuning):
   * table clearance: jaw tips and pad centre >= 1.0 cm above the table, gripper body (pad centre - 4..12 cm along the
     approach) >= 2 cm above it;
   * approach not from below the table plane (approach z-component <= 0.2);
-  * reach heuristic: the approach's horizontal part points away from the robot base (approach_xy . obj_xy >= 0), i.e. the
-    hand comes from the robot's side rather than wrapping around the object (Vahrenkamp et al. 2013: graspability depends on
-    reachability; we use the base-facing half-space as a cheap proxy before simulation);
+  * kinematic reachability (Vahrenkamp et al. 2013): the whole regrasped TCP trajectory (approach .. withdraw) must have
+    Franka IK solutions within limits, without configuration jumps (perception/u_reach.py); candidates are checked best
+    score first (MAX_IK) and the first reachable one is taken;
   * closing span: candidate jaws must straddle points of the cloud (>= 20 points between the jaws).
 Score = GraspGenX confidence - W_HUMAN * distance(pad centre, human pinch centre of the demo nominal) [m].
 The human pinch centre is the pad centre of the demo nominal's grasp (rl/m1 or rl/m3 grasp rule), i.e. where the human
@@ -22,6 +22,8 @@ import numpy as np
 
 PAD_BACK = 0.165 - 0.12784
 W_HUMAN = 5.0
+MAX_IK = 60      # candidates checked with IK, best score first
+IK_STRIDE = 40  # every 40th control step (0.1 s) of the trajectory
 
 
 def T_of(p, q):
@@ -46,12 +48,22 @@ def select(case, gj):
         rel = P - pad; along = rel @ clo; lateral = np.linalg.norm(rel - np.outer(along, clo), axis=1)
         between = int(((np.abs(along) < 0.0425) & (lateral < 0.012)).sum())
         ok = dict(table=bool(min(p_[2] for p_ in tips + [pad]) >= 0.010 and min(b[2] for b in body) >= 0.02),
-                  not_below=bool(app[2] <= 0.2), reach=bool(float(app[:2] @ obj_xy) >= 0.0), span=bool(between >= 20))
+                  not_below=bool(app[2] <= 0.2), span=bool(between >= 20))
         score = conf[i] - W_HUMAN * float(np.linalg.norm(pad - human_pad))
         rows.append(dict(i=int(i), conf=float(conf[i]), score=score, human_dist=float(np.linalg.norm(pad - human_pad)), **ok))
-    feas = [r for r in rows if r['table'] and r['not_below'] and r['reach'] and r['span']]
-    best = max(feas, key=lambda r: r['score']) if feas else None
-    stats = {k_: sum(r[k_] for r in rows) for k_ in ('table', 'not_below', 'reach', 'span')}
+    feas = sorted([r for r in rows if r['table'] and r['not_below'] and r['span']], key=lambda r: -r['score'])
+    # kinematic reachability of the whole regrasped trajectory (approach .. withdraw), best score first
+    from perception.u_reach import trajectory_reachable
+    from rl.m3.regrasp_nominal import regrasp
+    best = None
+    for r in feas[:MAX_IK]:
+        Tn, ph_, idx_ = regrasp(case, None, T[r['i']], 'probe', write=False)
+        ks = np.where(ph_ >= idx_['approach_above'])[0][::IK_STRIDE]
+        ok_, worst = trajectory_reachable(Tn[ks])
+        r['ik'] = dict(ok=bool(ok_), **{k_: round(float(v), 2) for k_, v in worst.items()})
+        if ok_:
+            best = r; break
+    stats = {k_: sum(r[k_] for r in rows) for k_ in ('table', 'not_below', 'span')}; stats['ik_checked'] = sum('ik' in r for r in rows)
     return best, T, rows, stats, len(feas)
 
 
