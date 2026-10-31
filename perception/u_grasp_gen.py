@@ -1,8 +1,9 @@
 """U-pipeline: GraspGenX (NVlabs, CVPR 2026) grasp candidates for the Robotiq 2F-85 on a single-view object point cloud.
 
-Point-cloud arm A (robot-side depth camera, the standard input of Aff-Grasp / ZeroMimic): the simulated "real" object
-(meta object.usda at its initial pose) is seen from a fixed camera; visible surface points are kept with hidden point
-removal (Katz et al. 2007) and 1 mm Gaussian depth noise is added. Arm B (pure RGB): points sampled on the RGB mesh at the
+Point-cloud arm A (robot-side depth cameras, the standard input of Aff-Grasp / ZeroMimic): the simulated "real" object
+(meta object.usda at its initial pose) is seen from three fixed tabletop cameras (front, left, right; a multi-camera rig as
+in DROID-style setups; one view leaves the back faces unseen, which broke the 72 mm carton grasp on the 85 mm gripper);
+visible surface points are kept with hidden point removal (Katz et al. 2007), merged, and 1 mm Gaussian noise is added. Arm B (pure RGB): points sampled on the RGB mesh at the
 pose the RGB plan put it.
 Output: candidates as TCP command frames in our convention (columns: x = closing x approach, y = closing axis, z = approach;
 command point = open-pad centre + (TCP_OFFSET_Z - PAD_CENTER_Z) along the approach), GraspGenX confidences.
@@ -74,7 +75,8 @@ def object_cloud(case, arm, cam, n=6000, seed=0):
         T = np.array(plan['rgb_mesh_start'])
     np.random.seed(seed)
     P = trimesh.sample.sample_surface(mesh, n)[0] @ T[:3, :3].T + T[:3, 3]
-    P = P[hidden_point_removal(P, cam)]
+    vis = np.unique(np.concatenate([hidden_point_removal(P, c) for c in np.atleast_2d(cam)]))
+    P = P[vis]
     P = P[P[:, 2] > 0.003]                          # the table hides the bottom
     return P + rng.normal(0, 0.001, P.shape), T
 
@@ -90,14 +92,14 @@ def to_tcp(Tg):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('case', type=Path); ap.add_argument('out', type=Path)
-    ap.add_argument('--arm', default='A'); ap.add_argument('--cam', default='1.10,0.0,0.55')
+    ap.add_argument('--arm', default='A'); ap.add_argument('--cam', default='1.10,0.0,0.55;0.50,0.70,0.50;0.50,-0.70,0.50')
     ap.add_argument('--num_grasps', type=int, default=400)
     a = ap.parse_args()
     from graspgenx import get_checkpoints_version_dir
     from graspgenx.grasp_server import GraspGenXSampler
     from graspgenx.samplers import run_planner_on_object
     from graspgenx.utils.checkpoint_io import load_model_cfg
-    cam = np.array([float(v) for v in a.cam.split(',')])
+    cam = np.array([[float(v) for v in c.split(',')] for c in a.cam.split(';')])
     P, T_obj = object_cloud(a.case, a.arm, cam)
     ck = Path(get_checkpoints_version_dir())          # <repo>/ext/graspgenx_checkpoints/release
     cfg = load_model_cfg(str(ck / 'gen'), str(ck / 'dis'), None, None)
