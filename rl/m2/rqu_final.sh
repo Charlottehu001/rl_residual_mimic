@@ -27,7 +27,7 @@ for x in $CASES; do arm=${x%%:*}; rest=${x#*:}; root=${rest%%:*}; c=${rest#*:}
 done
 exec 9>artifacts/m3_rgb/.gpu.lock; flock 9
 ev() {  # out root case seed nenv
-  local o=$1; [ -e $o/summary.json ] && return; rl/m2/isaac_gap.sh
+  local o=$1; [ -e $o/summary.json ] && return; mkdir -p $(dirname $o); rl/m2/isaac_gap.sh
   local v=""; [ "$4" = 0 ] && v="--video"
   REC_CAM=object timeout -s KILL 2400 $PI -m rl.m2.eval --case $3 --nominal_root $2 --retarget se2 --perturb random --seed $4 --num_envs $5 $v --output $o --headless > $o.log 2>&1
   echo "[eval] $(basename $o) $(grep -a '"success_rate"' $o.log) $(grep -a -m1 Traceback $o.log)"
