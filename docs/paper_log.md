@@ -701,3 +701,24 @@ Held-out objects, B1-se2, seeds 0-3 x 64, paired episodes (U-pipeline vs the hum
 - Infrastructure note: the first launch created no output directories and ran no simulation (log kept as
   artifacts/rqu_final_launch1_nodirs.log); fixed in 5cdb3fe without touching the pipeline, then run once.
 - Figures: artifacts/rqu_final/fig_rqu.png, artifacts/rqu_final/story_unseen.png; videos artifacts/rqu_final/eval/U_*_s0/grid16.mp4.
+
+## 2026-11-01 RQ-U EXTENDED (oracle arm): frozen U-pipeline (unchanged since tag u-pipeline-v1) on 10 more never-used objects
+Every non-dev HOT3D object with a real-object single-hand demo (first v00 case each; no selection by shape/outcome), GT motion,
+B1-se2, seeds 0-1 x 64, paired with the human-rule grasp on the same motion (rl/m2/rqu_extended.sh):
+| object | human-rule | U-pipeline | wins/losses | p |
+|---|---|---|---|---|
+| holder_black | 127/128 | 127/128 | 0/0 | 1 |
+| spoon_wooden | 0 | 0 | - | - |
+| potato_masher | 22/128 (17%) | 120/128 (94%) | 99/1 | 1.6e-28 |
+| coffee_pot | 0 | 0 | - | - |
+| mug_patterned | 0 | 1/128 | 1/0 | 1 |
+| mug_white | 24/128 (19%) | 107/128 (84%) | 86/3 | 3.8e-22 |
+| vase | 16/128 | 14/128 | 0/2 | 0.5 |
+| holder_gray | 108/128 | 107/128 | 2/3 | 1 |
+| dino_toy | 0 | 0 | - | - |
+| puzzle_toy | 127/128 | 126/128 | 0/1 | 1 |
+Total 602/1280 vs 424/1280. The proxy picker kept the human grasp where it was already good (holders, 'kh') and replaced it
+where a model grasp rehearsed better (masher, white mug). Zero on objects wider than the 85 mm gripper without a graspable part
+(spoon 18 mm thin/309 mm long, coffee pot, dino, patterned mug).
+Across all 15 unseen objects of the oracle arm (5 held-out + 10 extended): mean 22% -> 49%; >= 50% success on 8/15 objects;
+no object significantly worse. Figures artifacts/rqu_extended/fig_rqu15.png, story_ext.png.
