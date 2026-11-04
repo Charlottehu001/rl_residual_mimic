@@ -732,3 +732,16 @@ no object significantly worse. Figures artifacts/rqu_extended/fig_rqu15.png, sto
   camera CAMERA_UP_RULE=v1.2 (the version used for the OJ carton) -> RGB nominal v1.4 (rl/m3/ext_nominals.py).
 - Then the frozen U-pipeline (u-pipeline-v1) vs the human-rule RGB nominal, B1-se2, seeds 0-1 x 64 (rl/m3/rgb_ext_eval.sh).
 - Every failure (perception, nominal planning, execution) is recorded; no clip, prompt, rule or threshold is changed.
+
+### RQ-U extended RGB arm -- perception stage result (frozen chain, rl/m3/rgb_ext.sh)
+- Infrastructure bug: commands inside the `while read` loop read the loop's stdin and ate 2 characters of some object names
+  (oon_wooden, o_masher, older_gray, zzle_toy). Data per case are correct (OID, clip, window, prompt were read intact);
+  only directory names are truncated. spoon_wooden__fh is a symlink to oon_wooden__fh. Fixed in later scripts (`< /dev/null`).
+- GT (human-rule) nominal infeasible for coffee_pot and mug_patterned (no feasible tilt/raise) -> not run.
+- Frozen chain completed perception for the other 8; RGB nominal v1.4 built for spoon_wooden and vase only. The other 6 failed
+  at the human-rule grasp step ("no closing axis fits" x5, "no feasible tilt/raise" x1): the HaWoR fingertips' closing line
+  misses the RGB mesh (hand-object registration), as for mouse/eraser in M4.
+- POST-HOC U-pipeline v1.1 (labelled, not part of the frozen RQ-U conclusion): rl/m3/rgb_nominal.py U_PLACEHOLDER_GRASP=1
+  keeps the demo's RGB object motion with a placeholder grasp at the mesh box centre when the human grasp cannot be planned;
+  the frozen U-pipeline then chooses the grasp. Applied to the 6 objects above + held-out whiteboard_eraser and mouse
+  (artifacts/m3_rgb/nominal_rgb_v14_u11, rl/m3/rgb_u11_eval.sh).
