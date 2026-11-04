@@ -722,3 +722,13 @@ where a model grasp rehearsed better (masher, white mug). Zero on objects wider 
 (spoon 18 mm thin/309 mm long, coffee pot, dino, patterned mug).
 Across all 15 unseen objects of the oracle arm (5 held-out + 10 extended): mean 22% -> 49%; >= 50% success on 8/15 objects;
 no object significantly worse. Figures artifacts/rqu_extended/fig_rqu15.png, story_ext.png.
+
+## 2026-11-04 RQ-U EXTENDED, RGB arm -- protocol (written before any perception result of these objects)
+- Objects/clips: the 10 extended objects and demos of rl/m2/rqu_extended.sh (first real-object single-hand demo each).
+- Input frame = screened move_start; window [move_start-30, move_end+60] (M4 rule); prompt "a <HOT3D object name>." written
+  in plain English (a black holder / a wooden spoon / a potato masher / a coffee pot / a patterned mug / a white mug / a vase /
+  a gray holder / a dino toy / a puzzle toy) -- dataset metadata, no geometry.
+- Chain: artifacts/m3_rgb/m4_chain.sh unchanged (SAM 3D line, hand ruler v2, SAM2, HaWoR, ForeHOI, register, tracker v2d) with
+  camera CAMERA_UP_RULE=v1.2 (the version used for the OJ carton) -> RGB nominal v1.4 (rl/m3/ext_nominals.py).
+- Then the frozen U-pipeline (u-pipeline-v1) vs the human-rule RGB nominal, B1-se2, seeds 0-1 x 64 (rl/m3/rgb_ext_eval.sh).
+- Every failure (perception, nominal planning, execution) is recorded; no clip, prompt, rule or threshold is changed.
