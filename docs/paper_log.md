@@ -745,3 +745,17 @@ no object significantly worse. Figures artifacts/rqu_extended/fig_rqu15.png, sto
   keeps the demo's RGB object motion with a placeholder grasp at the mesh box centre when the human grasp cannot be planned;
   the frozen U-pipeline then chooses the grasp. Applied to the 6 objects above + held-out whiteboard_eraser and mouse
   (artifacts/m3_rgb/nominal_rgb_v14_u11, rl/m3/rgb_u11_eval.sh).
+
+### RQ-U extended RGB arm -- results (seeds 0-1 x 64, B1-se2)
+Formal (frozen chain + frozen U-pipeline): vase 29/128 (23%) vs human-rule 0/128; spoon_wooden 0 vs 0.
+Pure-RGB formal total so far (4 unseen objects): ranch 42% (human 67%), OJ 13% (0), vase 23% (0), spoon 0 (0).
+POST-HOC U-pipeline v1.1 (placeholder grasp where the human-rule grasp could not be planned; human-rule = not plannable):
+| object | U v1.1 | proxy pick (proxy success) |
+|---|---|---|
+| puzzle_toy | 113/128 (88%) | k1 (0.97) |
+| holder_black | 109/128 (85%) | k0 (0.00: all proxies 0, real 85% -- the hull proxy can be pessimistic) |
+| holder_gray | 55/128 (43%) | k0 (0.81) |
+| mouse (held-out) | 9/128 (7%) | k1 (0.44) |
+| potato_masher, mug_white, dino_toy, whiteboard_eraser (held-out) | 0 | all proxies 0 |
+potato_masher/mug_white reach 94%/84% with GT motion: their RGB failure is the perceived object motion/start pose, not the grasp.
+Figures: artifacts/rqu_rgb_u11/fig_rgb12.png, story_rgb.png.
