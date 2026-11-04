@@ -32,6 +32,7 @@ usage (isaaclab env, repo root):
 """
 import hashlib
 import json
+import os
 import shutil
 import sys
 import tarfile
@@ -158,7 +159,12 @@ def rgb_plan_grasp(mesh, frames, fs):
         if MIN_SPAN <= widths[deg] <= G.FIT_WIDTH:
             break
     else:
-        raise ValueError(f'no closing axis fits: {widths}')
+        if os.environ.get('U_PLACEHOLDER_GRASP') != '1':
+            raise ValueError(f'no closing axis fits: {widths}')
+        # U-pipeline v1.1 (post-hoc, 2026-11-04): the human closing line misses the RGB mesh; keep the demo's object motion
+        # with a PLACEHOLDER grasp at the mesh box centre (the U-pipeline replaces the grasp; this one is never executed
+        # unless it wins the proxy rehearsal as candidate 'kh').
+        deg, centre = 0, (mesh.bounds[0] + mesh.bounds[1]) / 2; u = u0; widths['placeholder'] = True
     return dict(center_obj=centre, tip_midpoint_obj=c, R_obj_tcp=np.stack([np.cross(u, app), u, app], 1), rot_deg=deg,
                 width_m=widths[deg], widths=widths, held_frames=[h[1] for h in held], held_rule=rule,
                 held_tip_dist_mm=[round(h[0] * 1000, 1) for h in held], human_tip_gap_m=float(np.linalg.norm(ix - th)),
@@ -233,6 +239,10 @@ def build(name):
                 chosen = (theta, float(raise_m), w, G.Tm(Rg, c_line)); break
         if chosen:
             break
+    if not chosen and os.environ.get('U_PLACEHOLDER_GRASP') == '1':   # U-pipeline v1.1 placeholder (see rgb_plan_grasp)
+        th = np.radians(human_theta); app_t = -np.array([0, 0, 1.]) * np.cos(th) + side_v * np.sin(th)
+        chosen = (float(human_theta), 0.0, 0.05, G.Tm(np.stack([np.cross(u, app_t), u, app_t], 1), centre_w0))
+        g['placeholder_grasp'] = True
     if not chosen:
         raise ValueError('no feasible tilt/raise: ' + '; '.join(f'{t}/{r:.3f}:{w}' for t, r, w in tried[-12:]))
     theta, raise_m, w, Tw = chosen

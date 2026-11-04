@@ -21,13 +21,17 @@ def screened(key):
 
 def main(mode, name, oid, key):
     G.IDS[name] = int(oid)
-    scr = screened(key)
-    G.candidates = lambda _oid: [(key, scr)]
+    if key != 'held-out':                      # held-out M4 objects keep gt_nominal's own clip choice
+        scr = screened(key)
+        G.candidates = lambda _oid: [(key, scr)]
     if mode == 'gt':
         G.build(name)
     else:
         sys.setrecursionlimit(10000)
         import rl.m3.rgb_nominal as RN
+        if os.environ.get('RGBNOM_OUT'):
+            from pathlib import Path
+            RN.OUT = Path(os.environ['RGBNOM_OUT'])
         RN.build(name + '__fh')
 
 
