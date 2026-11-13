@@ -760,3 +760,11 @@ POST-HOC U-pipeline v1.1 (placeholder grasp where the human-rule grasp could not
 | potato_masher, mug_white, dino_toy, whiteboard_eraser (held-out) | 0 | all proxies 0 |
 potato_masher/mug_white reach 94%/84% with GT motion: their RGB failure is the perceived object motion/start pose, not the grasp.
 Figures: artifacts/rqu_rgb_u11/fig_rgb12.png, story_rgb.png.
+
+## 2026-11-13 模块优化阶段启动：二级测试集 HO-Cap 冻结；残差算法换 PPO 的文献对齐
+- 用户同意：HOT3D 18 个已评估物体转为开发池；模块划分与优先级见 `docs/module_optimization_plan.md`（模块 A–H）。
+- 二级测试集：HO-Cap（CC BY 4.0，HoloLens 第一视角）。64 物体中 15 个过尺寸规则，13 个有合格单手片段 → 测试集 13 物体。
+  只用 GT 网格尺寸、元数据（远程只读 meta.yaml）和 GT 运动选片，未打开任何图像。冻结记录 `docs/freeze/LEVEL2-HOCAP-v1.md`，
+  结果 `artifacts/level2_hocap/test_choice.json`。章程升 v2.1。
+- 用户决定残差算法由 SAC + TD3+BC 换为 PPO。旧 PPO 失败主因（价值噪声大、样本少、γ 0.95 下稀疏撤离信号传不回）与文献对策、
+  推荐配方、止损（汤罐 RGB 上最多 3 个变体，不胜 SAC-3 则 SAC 保持主方案）见 `docs/ppo_switch_plan.md`。未开始训练。
