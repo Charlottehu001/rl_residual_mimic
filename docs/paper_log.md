@@ -496,6 +496,7 @@ All three many-object residuals are at or slightly above the base on the held-ou
   (default PhysX first, then enhanced determinism) before any new comparison.
 
 ## 2026-10-27 M5 / SAC-12: 97 human demos (26 non-held-out objects, 213 training cases) + planning-mesh shape code; seeded obs noise
+- Correction (2026-11-13, recount of artifacts/m2/train_cases_v12): the 97 demos cover **24** HOT3D objects, not 26 (210 cases = 97 demos x {real CAD v00, procedural v01/v02}, plus 3 dev RGB nominals). Not used: the 6 held-out objects and 3 objects without a passing clip (plate, birdhouse, keyboard). Training nominals use GT motion + simulated perception error (training data only, never on held-out objects).
 Protocol now reproducible (seeded obs-noise RNG; base repeat agreement 64/64). Base re-evaluated under the same code (eval_m5/base_det0_*).
 | object | SAC-12 | base B1-se2r | wins/losses | exact McNemar p |
 |---|---|---|---|---|
