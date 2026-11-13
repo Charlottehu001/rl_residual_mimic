@@ -50,7 +50,7 @@ blocks['rqu_rgb'] = [table(['物体', '原方法：人手规则抓取', 'U 流�
 
 html = (R / 'index.html').read_text()
 for k, v in blocks.items():
-    new = f'<!--V:{k}--><p class="cap">每个实验的完整录像：16 格同屏，每格是一个随机扰动回合（种子 0 的前 16 个回合），点击在新窗口播放。</p>' + ''.join(v) + f'<!--/V:{k}-->'
+    new = f'<!--V:{k}--><p class="cap">下面每个“▶ 视频”是该实验的完整录像：画面分成 4×4 共 16 格，每格是机器人在一种随机条件下完整抓放一次（怎么读见页首“怎么看完整录像”）。点击会在新标签页播放。</p>' + ''.join(v) + f'<!--/V:{k}-->'
     html, n = re.subn(rf'<!--V:{k}-->.*?<!--/V:{k}-->', new, html, flags=re.S)
     assert n == 1, k
 (R / 'index.html').write_text(html)
