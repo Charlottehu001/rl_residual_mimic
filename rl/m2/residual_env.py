@@ -50,6 +50,7 @@ CARRY = ('lift', 'hold', 'transport', 'lower_place')
 POST = ('release', 'after_release', 'withdraw', 'observe_clear')
 NUM_ACTIONS = 7
 SUCCESS_BONUS = 20.0
+WD_CLEAN_BONUS = 5.0    # PPO-1 event reward, only active when 'wd_clean' is in reward_terms
 LIFT_BONUS = 5.0         # rev.3: sparse bonus at the end of 'lift' (object off the table in a two-finger grasp)
 WD_FORCE_CAP_N = 1.0     # rev.4: graded withdraw-contact penalty cap
 REACH_SCALE_M = 0.05     # rev.2: 0.02 saturated at 3-5 cm offsets (no gradient)
@@ -611,12 +612,16 @@ class ResidualEnv(VecEnv):
         nxt_ph = self.phase[self.case_of_env, torch.minimum(kk + DECIMATION, self.Tn - 1)]
         lift_end = (ph == self.ph['lift']) & (nxt_ph != self.ph['lift'])
         terms['lift_bonus'] = LIFT_BONUS * (lift_end & two & (bottom > self.acc['hold_min_object_bottom_m'])).float()
+        # PPO-1 (2026-11-13, docs/ppo_switch_plan.md): event reward at the end of 'withdraw' if no finger touched the object
+        # during the withdraw so far (same 0.05 N threshold as the acceptance check); puts the sparse brush signal near its cause.
+        wd_end = (ph == self.ph['withdraw']) & (nxt_ph != self.ph['withdraw'])
+        terms['wd_clean'] = WD_CLEAN_BONUS * (wd_end & (self.wd_force_max < 0.05)).float()
         if self.reward_terms is not None and 'mimic' in self.reward_terms:
             # plumbing test: supervised-like reward, applied position residual vs the (true) rigid re-targeting shift
             target = torch.clamp(des_p - self.cmd[self.case_of_env, kk, :3], -RES_POS_M, RES_POS_M)
             terms['mimic'] = -pre.float() * torch.linalg.vector_norm(d_pos - target, dim=1) / RES_POS_M
         for k_, v in terms.items():
-            if self.reward_terms is None or k_ in self.reward_terms:
+            if (self.reward_terms is None and k_ != 'wd_clean') or (self.reward_terms is not None and k_ in self.reward_terms):
                 rew += v * self.reward_scale
         timeout = self.k >= self.Tn
         done = timeout | (fell & self.early_term)
