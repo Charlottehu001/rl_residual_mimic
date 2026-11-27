@@ -30,6 +30,7 @@ parser.add_argument('--gamma', type=float, default=0.995)
 parser.add_argument('--lam', type=float, default=0.95)
 parser.add_argument('--lr', type=float, default=1e-4)
 parser.add_argument('--kl', type=float, default=0.01, help='KL-adaptive lr target')
+parser.add_argument('--max_lr', type=float, default=1e-2, help='upper bound of the KL-adaptive lr (skrl default 1e-2)')
 parser.add_argument('--critic_warmup', type=int, default=10, help='updates with the policy frozen')
 parser.add_argument('--seed', type=int, default=0)
 parser.add_argument('--run_name', default=None)
@@ -116,7 +117,7 @@ def main():
     memory = RandomMemory(memory_size=args.rollouts, num_envs=env.num_envs, device=device)
     cfg = PPO_CFG(rollouts=args.rollouts, learning_epochs=args.epochs, mini_batches=args.mini_batches,
                   discount_factor=args.gamma, gae_lambda=args.lam, learning_rate=args.lr,
-                  learning_rate_scheduler=KLAdaptiveLR, learning_rate_scheduler_kwargs=dict(kl_threshold=args.kl),
+                  learning_rate_scheduler=KLAdaptiveLR, learning_rate_scheduler_kwargs=dict(kl_threshold=args.kl, max_lr=args.max_lr),
                   grad_norm_clip=1.0, ratio_clip=0.2, value_clip=0.2, entropy_loss_scale=0.0, value_loss_scale=1.0,
                   time_limit_bootstrap=True,
                   observation_preprocessor=RunningStandardScaler, observation_preprocessor_kwargs=dict(size=wenv.observation_space, device=device),
