@@ -61,7 +61,7 @@ def evaluate(base):
     H = {int(f): v for f, v in zip(hands['frames'], hands['landmarks_thumb_index_wrist'])}
     off = json.load(open(d / 'local/offset.json'))['run_offset'] if (d / 'local/offset.json').exists() else 0
     out['pred_side'] = str(hands['side']).lower()
-    K = np.array(tr['K']) if 'K' in tr else None
+    K = np.array(tr['intrinsics']) if 'intrinsics' in tr else None
     cad = trimesh.load(G.MODELS / f'obj_{oid:06d}.glb', force='mesh')
     out['size_ratio'] = float(np.exp(np.mean(np.log(obb_ext(pmesh.vertices) / obb_ext(cad.vertices)))))
     out['pred_ext_mm'] = (obb_ext(pmesh.vertices) * 1000).round(1).tolist()
