@@ -1,0 +1,16 @@
+bottle_bbq           ok                   lambda 1.203 frames  44 tip   47.2 ->   13.3 mm  
+bottle_ranch         ok                   lambda 0.891 frames  46 tip   23.1 ->   24.1 mm  
+can_soup             ok                   lambda 0.831 frames 140 tip   56.4 ->   19.6 mm  
+can_tomato_sauce     registration_failed  lambda 1.000 frames   0 tip    nan ->    nan mm fewer than 5 candidate holding frames 
+carton_milk          ok                   lambda 0.955 frames  92 tip   26.2 ->   32.5 mm  
+carton_oj            ok                   lambda 1.231 frames  84 tip   59.0 ->   25.1 mm  
+dino_toy             registration_failed  lambda 1.000 frames   0 tip    nan ->    nan mm fewer than 5 candidate holding frames 
+holder_black         registration_failed  lambda 1.000 frames   0 tip    nan ->    nan mm fewer than 5 candidate holding frames 
+mouse                ok                   lambda 1.481 frames  37 tip  221.6 ->   38.4 mm  
+mug_white            registration_failed  lambda 1.000 frames   0 tip    nan ->    nan mm fewer than 5 candidate holding frames 
+o_masher             registration_failed  lambda 1.000 frames   0 tip    nan ->    nan mm fewer than 5 candidate holding frames 
+older_gray           ok                   lambda 1.023 frames  51 tip   25.2 ->   26.9 mm  
+oon_wooden           ok                   lambda 0.977 frames 338 tip   53.4 ->   48.2 mm  
+vase                 ok                   lambda 1.072 frames  30 tip   45.8 ->   22.7 mm  
+whiteboard_eraser    registration_failed  lambda 1.000 frames 128 tip   65.4 ->   56.2 mm median tip distance > 50 mm at the best scale rejected lambda 1.320
+zzle_toy             registration_failed  lambda 1.000 frames   0 tip    nan ->    nan mm fewer than 5 candidate holding frames 

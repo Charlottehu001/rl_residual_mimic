@@ -44,8 +44,8 @@ def proj(K, p):
     return K[:2, :2] @ (p[:2] / p[2]) + K[:2, 2]
 
 
-def evaluate(base):
-    case = base + '__fh'
+def evaluate(base, tag='__fh'):
+    case = base + tag
     d = ROOT / case
     gm = json.load(open(GT_NOM / base / 'meta.json'))
     oid = int(gm['clip_key'].split(':')[0])
@@ -115,6 +115,7 @@ def main():
     ap.add_argument('--gt', action='store_true', help='required: reads HOT3D GT for scoring only')
     ap.add_argument('--out', type=Path, default=Path('artifacts/module_d/baseline'))
     ap.add_argument('--cases', default=None)
+    ap.add_argument('--tag', default='__fh', help="chain variant suffix, e.g. __cs1 (contact-scale v1)")
     a = ap.parse_args()
     if not a.gt:
         raise SystemExit('GT evaluation is off by default; pass --gt (scoring only, AGENTS.md GT isolation)')
@@ -122,9 +123,9 @@ def main():
     res = []
     for b in bases:
         try:
-            r = evaluate(b)
+            r = evaluate(b, a.tag)
         except Exception as e:                                                # keep every failure visible
-            r = dict(case=b + '__fh', error=f'{type(e).__name__}: {e}')
+            r = dict(case=b + a.tag, error=f'{type(e).__name__}: {e}')
         res.append(r)
         fm = lambda k, s=1000: f"{r[k] * s:7.0f}" if k in r else '      -'
         print(f"{r['case']:24s} plan={str(r.get('plannable', '-')):5s} side {r.get('pred_side', '-')}/{r.get('gt_side', '-')} "
