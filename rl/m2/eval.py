@@ -29,6 +29,7 @@ parser.add_argument('--shape_obs', action='store_true', help='policy trained wit
 parser.add_argument('--geom_obs', action='store_true', help='policy trained with the object bounding-box observation')
 parser.add_argument('--dump_actions', action='store_true', help='save per-step tanh actions, phase and gripper width to actions.npz (mechanism analysis)')
 parser.add_argument('--sac_checkpoint', default=None, help='skrl SAC checkpoint (rl.m2.train_sac) instead of --checkpoint')
+parser.add_argument('--scratch', action='store_true', help='policy trained with train_ppo --scratch (from-scratch baseline)')
 parser.add_argument('--retarget', default=None, choices=[None, 'full', 'bounded', 'se2', 'se2r'], help='B1 baseline instead of a policy')
 args, remaining = parser.parse_known_args()
 if args.video and '--enable_cameras' not in remaining:
@@ -55,7 +56,7 @@ def main():
     pert = sample_perturbations(args.num_envs, args.perturb, args.seed, size_rand)   # same seed/protocol as b0_eval
     env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb=args.perturb,
                       video=args.video, residual=(args.checkpoint or args.sac_checkpoint) is not None, obs_noise=not args.no_obs_noise,
-                      fixed_pert=pert, early_term=False, retarget=args.retarget, stagger=False, geom_obs=args.geom_obs, shape_obs=args.shape_obs, contact_obs=args.contact_obs, post_mask=args.post_mask)
+                      fixed_pert=pert, early_term=False, retarget=args.retarget, stagger=False, geom_obs=args.geom_obs, shape_obs=args.shape_obs, contact_obs=args.contact_obs, post_mask=args.post_mask, scratch=args.scratch)
     if env.num_cases > 1:
         raise ValueError('eval scores one case per run (final checks are read at the last step); pass a single --case')
     policy = None

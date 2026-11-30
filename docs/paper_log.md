@@ -826,3 +826,18 @@ Figures: artifacts/rqu_rgb_u11/fig_rgb12.png, story_rgb.png.
 - 端到端回归（只用底座 B1-se2，s0–1×64，配对）：汤罐 86→87，BBQ 瓶 79→62（赢 24 输 41，p=0.046，**变差**），牧场酱瓶 84→89，牛奶盒/木勺/花瓶前后都是 0。合计 249→238。
 - 更正：基线可规划物体是 6 个（先前写 7）。
 - 结论：V1 改善了贴合但没有带来可规划物体或成功率；止损计数 1/3。
+
+## 2026-11-30 RQ1 “从零 RL”基线（scratch-1x / scratch-4x）——已启动，结果待填
+
+- 服务：章程 RQ1（残差 mimic vs 从零 RL）；这是章程里唯一还没跑的对照。出处：Human2Sim2Robot（CoRL 2025，arXiv 2504.12609）与
+  X-Sim（arXiv 2505.07096）的配方——从抓前位姿开始、以物体轨迹为奖励、PPO 从零训练。没有移植它们的代码（IsaacGym/ManiSkill、灵巧手）。
+- 实现：`ResidualEnv(scratch=True)`（`rl/m2/residual_env.py`）。名义动作（含 B1-se2 变换）只执行到 `approach_above` 结束，即把夹爪送到
+  估计物体上方的抓前位姿；从 `descend` 第一步起策略自己积分 TCP/夹爪指令（每 20 Hz 步最多 1 cm、5°、10 mm；零动作 = 不动），
+  观测里的机器人名义换成自己的指令和“0.5 s 后参考物体位姿”。奖励：track（搬运期物体贴近参考轨迹）、place、contact、lift_bonus、
+  wd_contact、wd_clean、fell + 成功 20；dense 用绝对值。探索标准差 0.5（上限 1.0）。
+- 与 PPO-2 相比只改一个变量：策略输出不再是名义动作上的有界残差。环境、扰动、观测噪声、成功判据、PPO 超参与学习率上限 1e-3 相同；
+  奖励为从零学习补了稠密项（PPO-2 不需要，因为名义已提供动作）。
+- 两个预算：scratch-1x = 6400 时步 × 2048 环境（与 PPO-2 相同）；scratch-4x = 25600 时步。评估 s0–3 × 64，与 charter_v1 逐回合配对。
+  脚本 `rl/m2/chain_scratch.sh`，输出 `artifacts/m2/scratch_v1/`。
+- 文献核对：Human2Sim2Robot §4.5 自己做过“残差策略”消融，结论是残差“substantially worse”，理由是手姿估计不准导致底座动作差；
+  只有奖励曲线、无数字、仿真单任务 3 种子。与我们不矛盾：他们的底座是重定向的灵巧手关节轨迹，我们的底座 B1-se2 在汤罐 RGB 上已有 67% 成功。

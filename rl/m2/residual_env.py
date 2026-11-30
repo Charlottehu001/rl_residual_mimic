@@ -54,6 +54,12 @@ WD_CLEAN_BONUS = 5.0    # PPO-1 event reward, only active when 'wd_clean' is in 
 LIFT_BONUS = 5.0         # rev.3: sparse bonus at the end of 'lift' (object off the table in a two-finger grasp)
 WD_FORCE_CAP_N = 1.0     # rev.4: graded withdraw-contact penalty cap
 REACH_SCALE_M = 0.05     # rev.2: 0.02 saturated at 3-5 cm offsets (no gradient)
+# 'scratch' baseline (RQ1 from-scratch RL, Human2Sim2Robot-style, arXiv 2504.12609): no nominal robot trajectory after the
+# pre-manipulation pose. The policy integrates its own TCP / width command; per 20 Hz policy step at most:
+SCR_POS_M = 0.01           # 0.2 m/s
+SCR_ROT_RAD = math.radians(5.0)
+SCR_WIDTH_M = 0.010
+SCR_BOX_M = 0.15           # the integrated TCP command stays within the nominal's bounding box + this margin
 ACTION_SMOOTH = 0.5      # applied = 0.5*previous applied + 0.5*tanh(a): first-order low-pass on the residual
 DELTA_GAIN = 5.0         # rev.3 'delta' mode: dense terms become K*(phi_t - phi_{t-1}) (potential-based shaping)
 
@@ -85,7 +91,7 @@ def shape_descriptor(pts):
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
                  obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs', stagger=True,
-                 shape_aug=None, geom_obs=False, shape_obs=False, post_mask=False, contact_obs=False):
+                 shape_aug=None, geom_obs=False, shape_obs=False, post_mask=False, contact_obs=False, scratch=False):
         # One or several cases (nominal dirs). With several, env i runs case i % C: a different object USD, start pose,
         # place goal and nominal per case; everything scene-level (gripper gains, solver, acceptance, phases) must agree.
         self.case_dirs = [Path(c) for c in (case_dir if isinstance(case_dir, (list, tuple)) else [case_dir])]
@@ -334,6 +340,22 @@ class ResidualEnv(VecEnv):
         self.is_hold = torch.tensor([self.names[i] in self.carry_phases for i in range(len(self.names))], device=device)
         self.is_post = torch.tensor([self.names[i] in POST for i in range(len(self.names))], device=device)
         self.is_wd = torch.tensor([self.names[i] in ('withdraw', 'observe_clear') for i in range(len(self.names))], device=device)
+        # scratch baseline: the nominal (with the B1 re-targeting) is followed only through 'approach_above', i.e. it only
+        # brings the robot to the pre-manipulation pose above the estimated object; from the first 'descend' step the policy
+        # owns the TCP and width command (integrated deltas, zero action = hold still). The human demonstration then enters
+        # only through the reference object trajectory (reward, observation) and the phase clock.
+        self.scratch = scratch
+        self.cfg['scratch'] = dict(pos_m=SCR_POS_M, rot_rad=SCR_ROT_RAD, width_m=SCR_WIDTH_M, box_m=SCR_BOX_M) if scratch else None
+        self.k_ctrl = torch.tensor([int((self.phase[c_, :Ts[c_]] == ph['descend']).nonzero().min()) for c_ in range(C)],
+                                   device=device)[self.case_of_env]
+        lo = torch.stack([self.cmd[c_, :Ts[c_], :3].min(0).values for c_ in range(C)])[self.case_of_env] - SCR_BOX_M
+        hi = torch.stack([self.cmd[c_, :Ts[c_], :3].max(0).values for c_ in range(C)])[self.case_of_env] + SCR_BOX_M
+        self.s_lo, self.s_hi = lo, hi
+        self.s_p = torch.zeros(n, 3, device=device)
+        self.s_q = torch.zeros(n, 4, device=device)
+        self.s_q[:, 0] = 1
+        self.s_w = torch.zeros(n, device=device)
+        self.s_on = torch.zeros(n, dtype=torch.bool, device=device)
 
         # ---- per-env state ----
         self.pert = {k: torch.zeros(n, device=device) for k in ('dx', 'dy', 'yaw_deg', 'mass_scale', 'friction_scale')}
@@ -412,6 +434,7 @@ class ResidualEnv(VecEnv):
         self.k[ids] = 0
         self.episode_length_buf[ids] = 0
         self.prev_action[ids] = 0
+        self.s_on[ids] = False
         self.phi_valid[ids] = False
         self.obs_bias[ids, :3] = torch.randn(n, 3, device=dev, generator=self.obs_gen) * OBS_NOISE['pos_bias_m']
         self.obs_bias[ids, 3] = torch.randn(n, device=dev, generator=self.obs_gen) * OBS_NOISE['yaw_bias_rad']
@@ -486,7 +509,17 @@ class ResidualEnv(VecEnv):
         self.bc_target_shift = (des_p - nom_now[:, :3]) * self.retarget_w[self.case_of_env, kk][:, None]   # B1 shift from the estimate (warm start)
         hint = torch.cat([delta_p, torch.sin(yaw_rel)[:, None], torch.cos(yaw_rel)[:, None], des_p - nom_now[:, :3],
                           quat_mul(des_q, quat_inv(nom_now[:, 3:]))], 1)
-        policy = torch.cat([q, qd * 0.1, tp, tq, grip, nom_now, nom_ahead - nom_now, self.width[self.case_of_env, kk][:, None],
+        o_nom, o_ahead, o_w = nom_now, nom_ahead - nom_now, self.width[self.case_of_env, kk][:, None]
+        if self.scratch:
+            # no robot nominal in the observation once the policy is in control: its own integrated command, the reference
+            # object pose 0.5 s ahead relative to the estimated object (the demonstration's object motion), and no B1 hint
+            on = self.s_on[:, None]
+            ref_a = self.ref_obj[self.case_of_env, k_ahead]
+            o_nom = torch.where(on, torch.cat([self.s_p, self.s_q], 1), nom_now)
+            o_ahead = torch.cat([ref_a[:, :3] - est_p, ref_a[:, 3:]], 1)
+            o_w = torch.where(on, self.s_w[:, None], o_w)
+            hint = torch.cat([hint[:, :5], torch.where(on, torch.zeros_like(hint[:, 5:]), hint[:, 5:])], 1)
+        policy = torch.cat([q, qd * 0.1, tp, tq, grip, o_nom, o_ahead, o_w,
                             est_p, est_q, obj_in_tcp_p, obj_in_tcp_q, hint, phase_1h, tfrac, self.prev_action], 1)
         if self.geom_obs:
             policy = torch.cat([policy, self.plan_ext * 10, self.true_ext * self.ext_noise * 10], 1)   # decimetres
@@ -520,6 +553,19 @@ class ResidualEnv(VecEnv):
         d_w = a[:, 6] * RES_WIDTH_M
         rew = torch.zeros(n, device=dev)
         terms = {}
+        if self.scratch:
+            # integrate the policy's own command for the envs it already controls; the residual on the nominal is off
+            on = self.s_on
+            sp = (self.s_p + a[:, :3] * SCR_POS_M).clamp(self.s_lo, self.s_hi)
+            srv = a[:, 3:6] * SCR_ROT_RAD
+            sang = torch.linalg.vector_norm(srv, dim=1)
+            sq = quat_mul(quat_from_angle_axis(sang, srv / sang.clamp(min=1e-8)[:, None]), self.s_q)
+            sw = (self.s_w + a[:, 6] * SCR_WIDTH_M).clamp(0, GRIPPER_MAX_WIDTH_M)
+            self.s_p = torch.where(on[:, None], sp, self.s_p)
+            self.s_q = torch.where(on[:, None], sq, self.s_q)
+            self.s_w = torch.where(on, sw, self.s_w)
+            d_pos, d_w, ang = torch.zeros_like(d_pos), torch.zeros_like(d_w), torch.zeros_like(ang)
+            d_q = quat_from_angle_axis(ang, axis)
         for i in range(DECIMATION):
             kk = torch.minimum(self.k.clamp(min=0), self.Tn - 1)
             nom = self.cmd[self.case_of_env, kk]
@@ -542,6 +588,13 @@ class ResidualEnv(VecEnv):
                 nom_p = quat_apply(qz, nom_p - c0) + c0
                 nom_q = quat_mul(qz, nom_q)
             tcp_cmd = torch.cat([nom_p + shift, quat_mul(dq_i, nom_q)], 1)
+            if self.scratch:
+                take = (self.k >= self.k_ctrl) & ~self.s_on     # hand-over: start from the pre-manipulation command
+                self.s_p = torch.where(take[:, None], tcp_cmd[:, :3], self.s_p)
+                self.s_q = torch.where(take[:, None], tcp_cmd[:, 3:], self.s_q)
+                self.s_w = torch.where(take, self.width[self.case_of_env, kk], self.s_w)
+                self.s_on = self.s_on | take
+                tcp_cmd = torch.where(self.s_on[:, None], torch.cat([self.s_p, self.s_q], 1), tcp_cmd)
             hand_cmd = torch.cat(combine_frame_transforms(tcp_cmd[:, :3], tcp_cmd[:, 3:], -self.tcp_off, self.ident), 1)
             hpos_b, hquat_b, _, _ = self._tcp_actual()
             self.ik.set_command(hand_cmd)
@@ -555,6 +608,8 @@ class ResidualEnv(VecEnv):
                 self.rot_off |= out_of_range & pre
             self.robot.set_joint_position_target(torch.clamp(target, lim[..., 0], lim[..., 1]), joint_ids=self.arm_ids)
             w = torch.clamp(self.width[self.case_of_env, kk] + dw_i, 0, GRIPPER_MAX_WIDTH_M)
+            if self.scratch:
+                w = torch.where(self.s_on, self.s_w, w)
             closed = 1.0 - w / GRIPPER_MAX_WIDTH_M
             self.robot.set_joint_position_target((closed * GRIPPER_CLOSED_JOINT_RAD)[:, None], joint_ids=self.grip_id)
             self.scene.write_data_to_sim()
