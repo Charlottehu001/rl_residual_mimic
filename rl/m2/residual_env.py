@@ -344,9 +344,10 @@ class ResidualEnv(VecEnv):
         # brings the robot to the pre-manipulation pose above the estimated object; from the first 'descend' step the policy
         # owns the TCP and width command (integrated deltas, zero action = hold still). The human demonstration then enters
         # only through the reference object trajectory (reward, observation) and the phase clock.
-        self.scratch = scratch
+        self.scratch = bool(scratch)
         self.cfg['scratch'] = dict(pos_m=SCR_POS_M, rot_rad=SCR_ROT_RAD, width_m=SCR_WIDTH_M, box_m=SCR_BOX_M) if scratch else None
-        self.k_ctrl = torch.tensor([int((self.phase[c_, :Ts[c_]] == ph['descend']).nonzero().min()) for c_ in range(C)],
+        self.scratch_from = scratch if isinstance(scratch, str) else 'descend'   # 'close': hand over with the open fingers already around the object (closest to H2S2R's pre-manipulation hand pose)
+        self.k_ctrl = torch.tensor([int((self.phase[c_, :Ts[c_]] == ph[self.scratch_from]).nonzero().min()) for c_ in range(C)],
                                    device=device)[self.case_of_env]
         lo = torch.stack([self.cmd[c_, :Ts[c_], :3].min(0).values for c_ in range(C)])[self.case_of_env] - SCR_BOX_M
         hi = torch.stack([self.cmd[c_, :Ts[c_], :3].max(0).values for c_ in range(C)])[self.case_of_env] + SCR_BOX_M

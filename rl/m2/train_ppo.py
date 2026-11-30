@@ -41,6 +41,7 @@ parser.add_argument('--init_std', type=float, default=0.1)
 parser.add_argument('--max_std', type=float, default=0.15)
 parser.add_argument('--min_std', type=float, default=0.05)
 parser.add_argument('--checkpoint_interval', type=int, default=640)
+parser.add_argument('--scratch_from', default='descend', choices=['descend', 'close'], help='phase at which the from-scratch policy takes over the command')
 parser.add_argument('--scratch', action='store_true', help='RQ1 from-scratch baseline: the policy owns the command from descend on (no residual)')
 args, remaining = parser.parse_known_args()
 sys.argv = [sys.argv[0], *remaining]
@@ -105,7 +106,7 @@ def main():
     set_seed(args.seed)
     run = args.run_name or f'{args.case}_ppo'
     env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb='random',
-                      reward_terms=args.reward_terms.split(','), dense_mode=args.dense_mode, retarget=args.retarget, scratch=args.scratch)
+                      reward_terms=args.reward_terms.split(','), dense_mode=args.dense_mode, retarget=args.retarget, scratch=(args.scratch_from if args.scratch else False))
     wenv = ResidualSkrlWrapper(env)
     print(f'env ready: T={env.T}, {env.max_episode_length} policy steps, obs {wenv.observation_space.shape} '
           f'state {wenv.state_space.shape}', flush=True)

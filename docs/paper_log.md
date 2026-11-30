@@ -827,7 +827,7 @@ Figures: artifacts/rqu_rgb_u11/fig_rgb12.png, story_rgb.png.
 - 更正：基线可规划物体是 6 个（先前写 7）。
 - 结论：V1 改善了贴合但没有带来可规划物体或成功率；止损计数 1/3。
 
-## 2026-11-30 RQ1 “从零 RL”基线（scratch-1x / scratch-4x）——已启动，结果待填
+## 2026-11-30 RQ1 “从零 RL”基线（scratch-1x / scratch-4x / scratch-pg-1x）——1x 已出，其余在跑
 
 - 服务：章程 RQ1（残差 mimic vs 从零 RL）；这是章程里唯一还没跑的对照。出处：Human2Sim2Robot（CoRL 2025，arXiv 2504.12609）与
   X-Sim（arXiv 2505.07096）的配方——从抓前位姿开始、以物体轨迹为奖励、PPO 从零训练。没有移植它们的代码（IsaacGym/ManiSkill、灵巧手）。
@@ -841,3 +841,11 @@ Figures: artifacts/rqu_rgb_u11/fig_rgb12.png, story_rgb.png.
   脚本 `rl/m2/chain_scratch.sh`，输出 `artifacts/m2/scratch_v1/`。
 - 文献核对：Human2Sim2Robot §4.5 自己做过“残差策略”消融，结论是残差“substantially worse”，理由是手姿估计不准导致底座动作差；
   只有奖励曲线、无数字、仿真单任务 3 种子。与我们不矛盾：他们的底座是重定向的灵巧手关节轨迹，我们的底座 B1-se2 在汤罐 RGB 上已有 67% 成功。
+- **scratch-1x 结果（同预算 6400 时步 × 2048 环境，训练 69 分钟，单训练种子 0）**：汤罐 RGB 名义，s0–3 × 64 = **0/256**
+  （同一批扰动：B1-se2 171/256，残差 PPO-2 246/256）。检查项：lift 0%、carry_two_finger 0%、placed_within_30mm 0%。
+  训练曲线（tensorboard）：/rew/contact 末值 1e-3，/check/lift 全程 0，抓前到位误差从 22 mm 涨到约 130 mm，探索标准差 0.5→0.31；
+  录像 `artifacts/m2/scratch_v1/scratch_1x_s0/grid16.mp4`（三帧拼图 `scratch_1x_s0_frames.jpg`）显示夹爪接管后漂离罐子，从未形成抓取。
+- 解读的限制：0/256 说明“同预算下从零学不出抓取”，但这一档接管点在下降之前，且没有“靠近物体”的奖励，比 Human2Sim2Robot 的
+  “手已在物体周围的抓前位姿”更难，不能当成对该论文配方的忠实复现。单训练种子。
+- 补一个更忠实的变体 **scratch-pg-1x**（`--scratch_from close`，`rl/m2/chain_scratch_pg.sh`）：名义动作执行到下降结束，夹爪张开
+  套在物体两侧时才交给策略，其余与 scratch-1x 相同、同预算。排在 scratch-4x 之后自动运行。按止损规则这是从零基线的最后一个变体。
