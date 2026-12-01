@@ -827,7 +827,7 @@ Figures: artifacts/rqu_rgb_u11/fig_rgb12.png, story_rgb.png.
 - 更正：基线可规划物体是 6 个（先前写 7）。
 - 结论：V1 改善了贴合但没有带来可规划物体或成功率；止损计数 1/3。
 
-## 2026-11-30 RQ1 “从零 RL”基线（scratch-1x / scratch-4x / scratch-pg-1x）——1x 已出，其余在跑
+## 2026-11-30 RQ1 “从零 RL”基线（scratch-1x / scratch-4x / scratch-pg-1x）——完成，止损定稿
 
 - 服务：章程 RQ1（残差 mimic vs 从零 RL）；这是章程里唯一还没跑的对照。出处：Human2Sim2Robot（CoRL 2025，arXiv 2504.12609）与
   X-Sim（arXiv 2505.07096）的配方——从抓前位姿开始、以物体轨迹为奖励、PPO 从零训练。没有移植它们的代码（IsaacGym/ManiSkill、灵巧手）。
@@ -869,3 +869,15 @@ Figures: artifacts/rqu_rgb_u11/fig_rgb12.png, story_rgb.png.
   （汤罐 μ 先 1.2–1.74 后 0.8，双峰）；(3) 抓取点对 1–2 cm 的改动很敏感。配准指标变好不等于端到端变好。
 - 决定：contact-depth v1 不替换冻结链路。只在“冻结链路给不出可规划名义”的物体上作为后备使用（与 U 流程 v1.1 合用，`rl/m3/cs2_u11.sh` 正在评估）。
   止损计数 2/3；后备方案若无收益，模块 D 停止，转模块 C（搬运段遮挡下的跟踪）。
+- **scratch-4x（4 倍预算，25600 时步，训练 4 h 53 min）**：**0/256**，lift 0/256。曲线：/rew/track 0.12→0.17、抓前到位误差 120–150 mm、
+  探索标准差 0.5→0.18，即收敛到“不碰罐子”的局部最优（碰倒被罚，不碰还能拿前半段轨迹奖励）。
+- **scratch-pg-1x（接管点改为 close 起点，同预算，训练 72 min）**：最终存档 **8/256**。lift 229、placed_within_30mm 227，但
+  gripper_reopened 29、withdraw_no_finger_contact 115 —— 抓/抬/搬/放学会了，输在松开与撤离。训练成功率（随机策略，tensorboard
+  /success/episode_rate）在 3200 步到 0.68 后退化到 ≈0。
+- **scratch-pg-1x 的 3200 步存档（只按训练曲线选，未看评估）**：**158/256**（61/69/59/58%）。失败主要在撤离：withdraw_no_finger_contact 182、
+  withdraw_object_still 200。与残差 PPO-2 seed0（246/256）逐回合配对：仅 PPO-2 成功 90、仅从零成功 2，精确 McNemar p≈1.7e-24；
+  与 B1-se2（171/256）配对：63 vs 50，p=0.26，无显著差别。脚本 `rl/m2/eval_scratch_pg_peak.sh`，录像
+  `artifacts/m2/scratch_v1/scratch_pg_1x_ck3200_s0/grid16.mp4`。
+- **RQ1 结论（汤罐 RGB，开发物体，各 1 个训练种子）**：从零 RL 在最有利条件下（抓取位接管 + 稠密奖励 + 挑训练峰值存档）≈ B1-se2 水平
+  （158 vs 171），显著低于残差 PPO-2（246）；不给抓取位则 0/256，4 倍预算也无效；且训练后期退化，最终存档 8/256。
+  限制：单训练种子；峰值存档的选择是 PPO-2 不需要的额外优待（PPO-2 用最终存档）；只在一个开发物体上。按止损规则不再加变体。
