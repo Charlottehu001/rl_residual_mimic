@@ -993,3 +993,9 @@ Figures: artifacts/rqu_rgb_u11/fig_rgb12.png, story_rgb.png.
 结论：彩排形状（挖空）是有效改动；视线点云作为 GraspGenX 的输入会让候选变差（黑色收纳架 109→40），只用于挖空。
 采用 v1.2b 作为 U 流程 v1.2 的定义（`U12_CANDS=<v1.1 grasps>` 模式）。F 模块彩排形状到此为止（2 个变体）。
 剩余 4 个开发池物体（potato_masher、dino_toy、whiteboard_eraser、mouse；v1.1 均≈0，瓶颈在 A/C 模块）回归检查运行中（run2.log）。
+
+### v1.2 回归检查：其余 4 个开发池物体（事后）
+
+`artifacts/module_f/u12b/run2.log`。potato_masher 0/128、dino_toy 0/128、whiteboard_eraser 0/128、mouse 9/128 —— 与 v1.1 完全相同（0/0/0/9）。
+挖空体积占凸包：potato_masher 44%、dino_toy 76%、eraser 98%、mouse 98%。这 4 个物体的瓶颈在上游（起始帧 / 跟踪），彩排形状不是限制因素。
+U 流程 v1.2 在 8 个 RGB-U 物体上：1 个大幅提升（白杯，需配合 RGBTrack + 放置竖直先验），7 个不变。
