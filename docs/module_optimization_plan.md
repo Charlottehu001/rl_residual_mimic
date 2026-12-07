@@ -4,6 +4,9 @@
 > 数字全部来自 `docs/paper_log.md` 与 `docs/paper/paper_numbers.json`，没有新实验。
 > 状态：§3 口径已获用户同意（2026-11-13）；二级测试集 = HO-Cap 13 物体，已冻结（`docs/freeze/LEVEL2-HOCAP-v1.md`）。
 
+> **2026-12-07 范围调整（`docs/freeze/SCOPE-REGULAR-v1.md`）**：后续优化只针对开发池 11 个规则物体。已完成：C（RGBTrack + 放置竖直先验）、F（挖空彩排，U v1.2）；E 的 cuRobo 暂缓。
+> 接下来按规则物体上的失败原因排序：(1) A 选错物体（can_tomato_sauce 起始帧定位错）→ 用手物交互选框；(2) B 网格形状/尺度（whiteboard_eraser 多出楔形、carton_milk 高度 108 vs 192 mm）；(3) carton_oj 宽 73 mm 接近夹爪上限，先确认是否物理可行，不可行则记为局限；(4) H 全部 11 个规则物体统一重跑出表。
+
 ## 1. 模块划分（按数据流顺序；模块用字母 A–H，避免与里程碑 M0–M5 混名）
 
 | 模块 | 做什么（输入 → 输出） | 当前实现（已冻结版本） | 主要代码 |
