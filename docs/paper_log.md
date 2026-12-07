@@ -999,3 +999,13 @@ Figures: artifacts/rqu_rgb_u11/fig_rgb12.png, story_rgb.png.
 `artifacts/module_f/u12b/run2.log`。potato_masher 0/128、dino_toy 0/128、whiteboard_eraser 0/128、mouse 9/128 —— 与 v1.1 完全相同（0/0/0/9）。
 挖空体积占凸包：potato_masher 44%、dino_toy 76%、eraser 98%、mouse 98%。这 4 个物体的瓶颈在上游（起始帧 / 跟踪），彩排形状不是限制因素。
 U 流程 v1.2 在 8 个 RGB-U 物体上：1 个大幅提升（白杯，需配合 RGBTrack + 放置竖直先验），7 个不变。
+
+## 2026-12-07 模块 E：cuRobo 已安装验证，接入暂缓（先量上限）
+
+服务 RQ-U。cuRobo v0.7.8（arXiv 2310.17274，v1 API；上游 main 已是 V2 重写版，未用）装在独立环境 `tools/curobo_env`，冒烟测试通过
+（Franka 绕障规划成功，规划 46 ms，批量 IK 100/100；`tools/curobo_install.md`，`artifacts/curobo_install/smoke.json`）。项目没有现成的 Franka+Robotiq 2F-85 cuRobo 配置，需自建碰撞球。
+
+接入前先量收益上限（U 流程 v1.2，8 个 RGB-U 开发池物体，1024 回合，事后）：前面所有检查都通过、只败在撤离检查的回合 = **13/1024（1.3%）**，全部在 holder_black。
+其余失败都发生在撤离之前（抓不起来 / 放置偏差）。另外名义撤离路径在生成时已做过沿接近方向 0–10 cm 的间隙检查（`GripperClearance.check`），
+离线规划器在名义几何上看不到执行时的偏差（尺寸 ±10%、物体在手里滑动），所以真实收益还会低于这个上限。
+决定：不接入 cuRobo 撤离规划（预期 ≤1.3 个百分点，不值得自建机器人配置）；环境保留。优先级转到失败占比最大的上游：3 个物体 0/128（potato_masher、dino_toy、whiteboard_eraser）。
