@@ -201,6 +201,17 @@ def build(name):
     d = np.array([Rz @ (frames[f]['T_obj'][:3, 3] - p0) for f in win])
     mid = 0.5 * (d[0, :2] + d[-1, :2])
     scale = min(1.0, G.WORK_R / np.linalg.norm(d[:, :2] - mid, axis=1).max())
+    # Upright-placement prior (PLACE_UPRIGHT=1, module C/E 2026-12-07): the object rests on the table at the start and must rest again
+    # after release, so the face that was down is put down again. The tracked rotation keeps its yaw; its tilt at the place pose
+    # (tracking error while the hand occludes the object) is removed by the smallest rotation Q, blended in linearly over the carry.
+    place_tilt_deg = None
+    if os.environ.get('PLACE_UPRIGHT') == '1':
+        up = traj[-1] @ traj[0].T @ np.array([0, 0, 1.0])
+        place_tilt_deg = float(np.degrees(np.arccos(np.clip(up[2], -1, 1))))
+        if 1e-3 < place_tilt_deg <= 60:
+            ax = np.cross(up, [0, 0, 1.0]); ax /= np.linalg.norm(ax)
+            tn_ = (np.array(win) - win[0]) / (win[-1] - win[0])
+            traj = [Rotation.from_rotvec(ax * np.radians(place_tilt_deg) * t).as_matrix() @ R for t, R in zip(tn_, traj)]
     R0, R1 = traj[0], traj[-1]
     z0, z1 = G.rest_center_z(mesh, R0), G.rest_center_z(mesh, R1)
     start = np.array([G.CENTER_XY[0] - scale * mid[0], G.CENTER_XY[1] - scale * mid[1], z0])
@@ -325,7 +336,7 @@ def build(name):
     (out / 'meta.json').write_text(json.dumps(meta, indent=2))
     plan = dict(grasp={k: (v.tolist() if isinstance(v, np.ndarray) else v) for k, v in g.items()},
                 view_yaw_deg=float(np.rad2deg(yaw)), workspace_scale=float(scale), demo_displacement_m=d[-1].tolist(),
-                demo_duration_s=demo_dur, transport_duration_s=tr_dur, grasp_tcp=T_grasp.tolist(), place_tcp=T_place.tolist(),
+                place_tilt_removed_deg=place_tilt_deg, demo_duration_s=demo_dur, transport_duration_s=tr_dur, grasp_tcp=T_grasp.tolist(), place_tcp=T_place.tolist(),
                 rgb_mesh_start=T_obj.tolist(), cad_start=T_true0.tolist(), rgb_to_cad=T_rc.tolist(),
                 carry_frames=win, speed_mps=dict(zip([int(f) for f in fs], np.round(speed, 3).tolist())))
     (out / 'plan.json').write_text(json.dumps(plan, indent=1))
