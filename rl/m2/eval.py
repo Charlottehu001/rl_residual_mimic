@@ -107,7 +107,7 @@ def main():
             writer.append_data(grid)
         if i == env.max_episode_length - 1:
             checks = env.last_checks
-            metrics = env.last_metrics
+            metrics = dict(env.last_metrics, **env.last_track)
         if (i + 1) % 100 == 0:
             print(f'step {i + 1}/{env.max_episode_length} {time.time() - t0:.0f}s', flush=True)
     if writer is not None:
@@ -130,7 +130,9 @@ def main():
                    control=('residual policy ' + (args.checkpoint or args.sac_checkpoint)) if (args.checkpoint or args.sac_checkpoint) else (f'B1 retarget {args.retarget}' if args.retarget else 'zero residual (B0 path)'),
                    residual_bounds=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M), decimation=DECIMATION,
                    obs_noise=not args.no_obs_noise, wall_time_s=time.time() - t0, nominal_source=meta.get('nominal_source'),
-                   residual_mean_abs=(act_abs.mean(0) / steps).cpu().tolist())
+                   residual_mean_abs=(act_abs.mean(0) / steps).cpu().tolist(),
+                   track={k: float(v.mean()) for k, v in env.last_track.items()},
+                   track_success_only={k: (float(v[success].mean()) if success.any() else None) for k, v in env.last_track.items()})
     (args.output / 'summary.json').write_text(json.dumps(summary, indent=2))
     (args.output / 'per_env.json').write_text(json.dumps(per_env, indent=1))
     if dump is not None:

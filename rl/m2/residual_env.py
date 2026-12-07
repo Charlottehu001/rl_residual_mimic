@@ -61,6 +61,11 @@ SCR_ROT_RAD = math.radians(5.0)
 SCR_WIDTH_M = 0.010
 SCR_BOX_M = 0.15           # the integrated TCP command stays within the nominal's bounding box + this margin
 ACTION_SMOOTH = 0.5      # applied = 0.5*previous applied + 0.5*tanh(a): first-order low-pass on the residual
+# Requirement doc WP5 object-trajectory tracking term: r = w_obj * exp(-k_p |p - p_ref|^2) * exp(-k_R * angle(R, R_ref)).
+# Length scale 0.03 m = the project's 30 mm placement criterion (k_p = 1 / 0.03^2); angle scale 0.3 rad as in the older 'track' term.
+TRACK_KP = 1.0 / 0.03 ** 2
+TRACK_KR = 1.0 / 0.3
+TRACK_W = 0.1
 DELTA_GAIN = 5.0         # rev.3 'delta' mode: dense terms become K*(phi_t - phi_{t-1}) (potential-based shaping)
 
 
@@ -91,7 +96,7 @@ def shape_descriptor(pts):
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
                  obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs', stagger=True,
-                 shape_aug=None, geom_obs=False, shape_obs=False, post_mask=False, contact_obs=False, scratch=False):
+                 shape_aug=None, geom_obs=False, shape_obs=False, post_mask=False, contact_obs=False, scratch=False, track_w=TRACK_W):
         # One or several cases (nominal dirs). With several, env i runs case i % C: a different object USD, start pose,
         # place goal and nominal per case; everything scene-level (gripper gains, solver, acceptance, phases) must agree.
         self.case_dirs = [Path(c) for c in (case_dir if isinstance(case_dir, (list, tuple)) else [case_dir])]
@@ -134,6 +139,7 @@ class ResidualEnv(VecEnv):
         self.dense_mode = dense_mode      # 'abs' | 'delta' (rev.3 potential-based shaping)
         self.stagger = stagger            # rev.3: desynchronise envs at the first reset (negative k = idle at cmd[0])
         self.reward_terms = reward_terms  # diagnostics only: keep a subset of reward terms
+        self.track_w = track_w
         self.reward_scale = reward_scale
         self.retarget_shift = None
 
@@ -372,6 +378,7 @@ class ResidualEnv(VecEnv):
         self.hold_two_finger = torch.zeros(n, device=device)
         self.hold_steps = torch.zeros(n, device=device)
         self.wd_force_max = torch.zeros(n, device=device)
+        self.trk = torch.zeros(n, 5, device=device)   # carry-phase sums: pos err, rot err, steps, max pos err, max rot err
         self.snap = {ph_: dict(pos=torch.zeros(n, 3, device=device), quat=torch.zeros(n, 4, device=device),
                                bottom=torch.zeros(n, device=device), motor=torch.zeros(n, device=device))
                      for ph_ in ('hold', 'after_release', 'observe_clear')}
@@ -464,6 +471,7 @@ class ResidualEnv(VecEnv):
         self.hold_two_finger[ids] = 0
         self.hold_steps[ids] = 0
         self.wd_force_max[ids] = 0
+        self.trk[ids] = 0
         self.ik.reset(ids)
 
     def reset(self):
@@ -642,6 +650,25 @@ class ResidualEnv(VecEnv):
         carry = self.is_carry[ph]
         phi_track = torch.exp(-track_err / 0.03) + 0.5 * torch.exp(-rot_err / 0.3)
         terms['track'] = carry.float() * phi_track
+        # track_obj (requirement doc WP5 / Phase 5): object pose vs the demonstration's object trajectory, object-centric: the
+        # reference is moved with the true start-pose perturbation by the same blend the B1-se2 nominal uses (full offset
+        # until lift, back to the demonstrated absolute path by the end of lift). Privileged (reward only, not observed).
+        w_s = self.retarget_w[self.case_of_env, kk]
+        a_ref = torch.deg2rad(self.pert['yaw_deg']) * self.retarget_wrot[self.case_of_env, kk]
+        qz_ref = quat_from_euler_xyz(torch.zeros_like(a_ref), torch.zeros_like(a_ref), a_ref)
+        c0 = self.init_pose[:, :3]
+        ref_p = quat_apply(qz_ref, ref[:, :3] - c0) + c0
+        ref_p = ref_p + torch.stack([self.pert['dx'], self.pert['dy'], torch.zeros_like(a_ref)], 1) * w_s[:, None]
+        ref_q = quat_mul(qz_ref, ref[:, 3:])
+        tro_pos = torch.linalg.vector_norm(lp - ref_p, dim=1)
+        tro_rot = quat_error_magnitude(lq, ref_q)
+        terms['track_obj'] = self.track_w * torch.exp(-TRACK_KP * tro_pos ** 2) * torch.exp(-TRACK_KR * tro_rot)
+        cf = carry.float()
+        self.trk[:, 0] += cf * tro_pos
+        self.trk[:, 1] += cf * tro_rot
+        self.trk[:, 2] += cf
+        self.trk[:, 3] = torch.maximum(self.trk[:, 3], cf * tro_pos)
+        self.trk[:, 4] = torch.maximum(self.trk[:, 4], cf * tro_rot)
         terms['contact'] = 0.5 * (carry & two).float()
         terms['lift'] = 0.5 * (self.is_hold[ph] & (bottom > self.acc['hold_min_object_bottom_m'])).float()
         post = self.is_post[ph]
@@ -677,7 +704,7 @@ class ResidualEnv(VecEnv):
             target = torch.clamp(des_p - self.cmd[self.case_of_env, kk, :3], -RES_POS_M, RES_POS_M)
             terms['mimic'] = -pre.float() * torch.linalg.vector_norm(d_pos - target, dim=1) / RES_POS_M
         for k_, v in terms.items():
-            if (self.reward_terms is None and k_ != 'wd_clean') or (self.reward_terms is not None and k_ in self.reward_terms):
+            if (self.reward_terms is None and k_ not in ('wd_clean', 'track_obj')) or (self.reward_terms is not None and k_ in self.reward_terms):
                 rew += v * self.reward_scale
         timeout = self.k >= self.Tn
         done = timeout | (fell & self.early_term)
@@ -690,6 +717,8 @@ class ResidualEnv(VecEnv):
         log['/metric/reach_err_pre_mm'] = 1000 * _m(pre & (ph != self.ph['settle']), reach_err)
         log['/metric/track_err_carry_mm'] = 1000 * _m(carry, track_err)
         log['/metric/place_err_post_mm'] = 1000 * _m(post, place_err)
+        log['/metric/trackobj_pos_carry_mm'] = 1000 * _m(carry, tro_pos)
+        log['/metric/trackobj_rot_carry_deg'] = 57.2958 * _m(carry, tro_rot)
         close_end = (ph == self.ph['close']) & (self.phase[self.case_of_env, torch.minimum(kk + DECIMATION, self.Tn - 1)] != self.ph['close'])
         if close_end.any():
             self.err_close_acc += reach_err[close_end].tolist()
@@ -712,6 +741,9 @@ class ResidualEnv(VecEnv):
             succ = torch.stack(list(checks.values())).all(0)
             rew[ids] += SUCCESS_BONUS * self.reward_scale * succ.float()
             self.last_checks = {k_: v for k_, v in checks.items()}
+            nt = self.trk[ids, 2].clamp(min=1)
+            self.last_track = dict(track_pos_carry_mean_m=self.trk[ids, 0] / nt, track_rot_carry_mean_rad=self.trk[ids, 1] / nt,
+                                   track_pos_carry_max_m=self.trk[ids, 3], track_rot_carry_max_rad=self.trk[ids, 4])
             self.episode_stats['success'] += succ.cpu().tolist()
             for e in range(len(ids)):
                 if not succ[e]:
