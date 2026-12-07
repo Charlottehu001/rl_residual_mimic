@@ -9,8 +9,15 @@ F=$1; mkdir -p $F/grasps
 ts() { date -u +%H:%M:%S; }
 for rc in $2; do R=${rc%%:*}; c=${rc##*:}
   G=$F/grasps/rgb_$c.json
-  [ -e $G ] || $PG perception/u_grasp_gen.py $R/$c $G --arm A 2>&1 | grep -E "arm A|Error"
-  [ -e ${G%.json}.carve.ply ] || $PC perception/u_carve.py $G | tail -1
+  if [ -n "$U12_CANDS" ]; then   # v1.2b (adopted): candidates from the v1.1 cloud in $U12_CANDS; the line-of-sight cloud is used only for carving
+    C=$F/cloud/rgb_$c.json; mkdir -p $F/cloud
+    [ -e $G ] || cp $U12_CANDS/rgb_$c.json $U12_CANDS/rgb_$c.pc.npy $F/grasps/
+    [ -e ${G%.json}.carve.ply ] || { [ -e $C ] || $PG perception/u_grasp_gen.py $R/$c $C --arm A 2>&1 | grep -E "arm A|Error"
+      $PC perception/u_carve.py $C | tail -1; cp ${C%.json}.carve.ply ${G%.json}.carve.ply; }
+  else
+    [ -e $G ] || $PG perception/u_grasp_gen.py $R/$c $G --arm A 2>&1 | grep -E "arm A|Error"
+    [ -e ${G%.json}.carve.ply ] || $PC perception/u_carve.py $G | tail -1
+  fi
   $PI -m perception.u_proxy_cases $R/$c $G $F/proxy_rgb 5 2>&1 | grep -E "__k|Error|NO_"
 done
 exec 9>artifacts/m3_rgb/.gpu.lock; flock 9
