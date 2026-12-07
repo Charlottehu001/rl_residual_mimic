@@ -28,3 +28,6 @@ rl/mano_v1_2.zip
 # Authorized HOT3D download manifests contain expiring signed URLs.
 Hot3D*_download_urls*.json
 .claude/settings.local.json
+tools/rgbtrack_env/
+tools/RGBTrack/
+tools/rgbtrack_torch_ext/
