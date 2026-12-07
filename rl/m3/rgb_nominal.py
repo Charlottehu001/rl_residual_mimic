@@ -86,6 +86,7 @@ def load_world(name):
     mesh = cluster_simplify(trimesh.Trimesh(npz['vertices'], npz['faces'], process=False), CLUSTER_M)
     cam = np.load(d / f'camera{VARIANT}/camera_motion.npz'); Tw = {int(f): T for f, T in zip(cam['frames'], cam['T_world_from_cam'])}
     hands = np.load(d / 'hands/hands.npz'); H = {int(f): v for f, v in zip(hands['frames'], hands['landmarks_thumb_index_wrist'])}
+    HV = {int(f): v for f, v in zip(hands['frames'], hands['vertices'])} if 'vertices' in hands.files else {}
     off = json.load(open(d / 'local/offset.json'))['run_offset'] if (d / 'local/offset.json').exists() else 0
     tr['start_frame'] += off
     tr['_track_dir'] = str(TRACK[name])
@@ -100,6 +101,8 @@ def load_world(name):
             lm = np.zeros((6, 3)); lw = H[f] @ Tw[f][:3, :3].T + Tw[f][:3, 3]
             lm[G.THUMB], lm[G.INDEX], lm[G.WRIST] = lw
             e['landmarks'] = lm
+        if f in HV:
+            e['hand_verts'] = HV[f] @ Tw[f][:3, :3].T + Tw[f][:3, 3]
         frames[f] = e
     smooth_world(frames)
     return mesh, frames, tr, str(hands['side'])
@@ -201,6 +204,26 @@ def build(name):
     d = np.array([Rz @ (frames[f]['T_obj'][:3, 3] - p0) for f in win])
     mid = 0.5 * (d[0, :2] + d[-1, :2])
     scale = min(1.0, G.WORK_R / np.linalg.norm(d[:, :2] - mid, axis=1).max())
+    # Hand-carried rotation (HAND_ROT=1, module C 2026-12-07): while the object is in the hand it is mostly hidden, so its rotation
+    # change over the carry is taken from the hand (rigid-grasp assumption; ZeroMimic, arXiv 2503.23877): rigid Kabsch fit of the
+    # HaWoR hand vertices between the carry start and each frame, applied to the object's rotation at the carry start.
+    hand_rot_frames = None
+    if os.environ.get('HAND_ROT') == '1':
+        ref = next((f for f in win if 'hand_verts' in frames[f]), None)
+        if ref is not None:
+            A = frames[ref]['hand_verts']; a_c = A - A.mean(0); last = np.eye(3); new = []; hand_rot_frames = 0
+            R_ref = Rz @ frames[ref]['T_obj'][:3, :3]
+            for f, R_old in zip(win, traj):
+                if f < ref:
+                    new.append(R_ref); continue
+                if 'hand_verts' in frames[f]:
+                    B = frames[f]['hand_verts']; U, _, Vt = np.linalg.svd((B - B.mean(0)).T @ a_c)
+                    last = U @ np.diag([1, 1, np.sign(np.linalg.det(U @ Vt))]) @ Vt; hand_rot_frames += 1
+                new.append(Rz @ last @ Rz.T @ R_ref)
+            Rs_ = np.array(new); h2_ = 3                           # light temporal smoothing (chordal mean, window 7)
+            traj = []
+            for i in range(len(Rs_)):
+                U, _, Vt = np.linalg.svd(Rs_[max(0, i - h2_):i + h2_ + 1].mean(0)); traj.append(U @ np.diag([1, 1, np.sign(np.linalg.det(U @ Vt))]) @ Vt)
     # Upright-placement prior (PLACE_UPRIGHT=1, module C/E 2026-12-07): the object rests on the table at the start and must rest again
     # after release, so the face that was down is put down again. The tracked rotation keeps its yaw; its tilt at the place pose
     # (tracking error while the hand occludes the object) is removed by the smallest rotation Q, blended in linearly over the carry.

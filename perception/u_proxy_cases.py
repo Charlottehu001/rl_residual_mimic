@@ -11,6 +11,7 @@ usage (isaaclab env): python -m perception.u_proxy_cases CASE_DIR GRASP_JSON OUT
   -> OUT_ROOT/<case>__k<j>/ (nominal regrasped with candidate j, object.usda = hull of the observed cloud)
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -39,7 +40,8 @@ def main(case, gj, out_root, K):
     meta = json.loads((case / 'meta.json').read_text()); ip = meta['object']['initial_pose_world']
     T0 = T_of(ip[:3], ip[3:])
     P = np.load(str(gj).replace('.json', '.pc.npy'))
-    hull = trimesh.convex.convex_hull(P)
+    carve = os.environ.get('U_PROXY_SHAPE') == 'carve'      # rehearsal shape v2: free-space carved cloud (perception/u_carve.py)
+    hull = trimesh.load(str(gj).replace('.json', '.carve.ply'), force='mesh', process=False) if carve else trimesh.convex.convex_hull(P)
     hull.vertices = (hull.vertices - T0[:3, 3]) @ T0[:3, :3]        # world -> object frame of the simulated pose
     # the human-demonstration grasp (the demo nominal's own grasp) competes as candidate 'h'
     n = np.load(case / 'nominal.npz'); k = int(np.where(n['phase_id'] == meta['phases'].index('close'))[0][0])
@@ -52,7 +54,7 @@ def main(case, gj, out_root, K):
         G.write_usda(out / 'object.usda', hull)
         m = json.loads((out / 'meta.json').read_text())
         m['case_id'] = out.name
-        m['proxy'] = dict(candidate=r, object='convex hull of the merged robot-side depth cloud (no CAD)', cloud=str(gj))
+        m['proxy'] = dict(candidate=r, object='free-space carved robot-side depth cloud (no CAD)' if carve else 'convex hull of the merged robot-side depth cloud (no CAD)', cloud=str(gj))
         (out / 'meta.json').write_text(json.dumps(m, indent=2))
         print(out.name, 'cand', r['i'], 'conf', round(r['conf'], 3), 'score', round(r['score'], 3), flush=True)
 

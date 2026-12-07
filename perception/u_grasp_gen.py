@@ -61,6 +61,9 @@ def hidden_point_removal(P, cam, radius_scale=100.0):
     return vis[vis < len(P)]
 
 
+VIS = None
+
+
 def object_cloud(case, arm, cam, n=6000, seed=0):
     meta = json.loads((case / 'meta.json').read_text())
     rng = np.random.default_rng(seed)
@@ -75,6 +78,19 @@ def object_cloud(case, arm, cam, n=6000, seed=0):
         T = np.array(plan['rgb_mesh_start'])
     np.random.seed(seed)
     P = trimesh.sample.sample_surface(mesh, n)[0] @ T[:3, :3].T + T[:3, 3]
+    global VIS
+    if os.environ.get('U_CLOUD') == 'raycast':      # v1.2: true line-of-sight per camera (a depth camera also sees into cavities;
+        mw = mesh.copy(); mw.apply_transform(T)     # hidden-point removal, a point-set approximation, hides every concave interior)
+        vm = np.zeros((len(P), len(np.atleast_2d(cam))), bool)
+        for j, c in enumerate(np.atleast_2d(cam)):
+            d = P - c; L = np.linalg.norm(d, axis=1); d /= L[:, None]
+            loc, ray, _ = mw.ray.intersects_location(np.repeat(c[None], len(P), 0), d, multiple_hits=False)
+            first = np.full(len(P), np.inf); first[ray] = np.linalg.norm(loc - c, axis=1)
+            vm[:, j] = first > L - 0.002
+        keep = vm.any(1) & (P[:, 2] > 0.003)
+        VIS = vm[keep]
+        return P[keep] + rng.normal(0, 0.001, (keep.sum(), 3)), T
+    VIS = None
     vis = np.unique(np.concatenate([hidden_point_removal(P, c) for c in np.atleast_2d(cam)]))
     P = P[vis]
     P = P[P[:, 2] > 0.003]                          # the table hides the bottom
@@ -113,6 +129,8 @@ def main():
                    grasps_graspgenx=grasps.tolist(), T_world_tcp=tcp.tolist(), conf=np.asarray(conf).tolist(), tags=list(tags)),
               open(a.out, 'w'))
     np.save(a.out.with_suffix('.pc.npy'), P)
+    if VIS is not None:
+        np.save(a.out.with_suffix('.vis.npy'), VIS)
     print(f'{a.case.name} arm {a.arm}: {len(P)} points, {len(grasps)} grasps, conf max {np.max(conf) if len(conf) else 0:.3f}')
 
 
