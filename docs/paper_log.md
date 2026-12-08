@@ -1175,3 +1175,15 @@ One reward term added to the tracking recipe (`palm`, weight 0.3, all phases); n
 - Same seeds, one variable: random success +12 pts (seed 0) and +56 pts (seed 1); the seed that pressed the bottle against the base no longer does.
 - WP5 acceptance on the BBQ bottle: perturbed > 70 % met on both seeds; unperturbed > 90 % not met (78 %, 89 %). Remaining failures are still the withdraw contact check.
 - Queued: third seed on BBQ; the same recipe on the milk carton (3 seeds) so both objects use one reward recipe.
+
+## 2026-12-08 17:15 — palm-contact penalty on the BBQ bottle, three training seeds (post-hoc, true object model)
+
+| BBQ bottle | unperturbed (64) | random (4×64) |
+|---|---|---|
+| B1-se2 (no residual) | 46 (72 %) | 159 (62 %) |
+| residual + tracking, seeds 0/1/2 | 50, 12, 30 (mean 48 %) | 170, 86, 94 (mean 46 %) |
+| residual + tracking + palm, seeds 0/1/2 | 50, 57, 57 (mean 85 %) | 199, 229, 218 (78, 89, 85 %; mean 84 %) |
+
+- WP5 acceptance, BBQ bottle: perturbed > 70 % met in all three seeds (min 78 %); unperturbed > 90 % not met (78, 89, 89 %).
+- Figure/videos: artifacts/req_wp5/viz4_bottle_bbq/palm_compare/ (seed 1). The palm policy carries the bottle ~5° more tilted than the reference (orientation error ~10° vs ~5° in hold): it trades some tracking for clearance from the base.
+- Milk carton with the same recipe: 3 seeds running from 17:11.
