@@ -31,6 +31,8 @@ parser.add_argument('--dump_actions', action='store_true', help='save per-step t
 parser.add_argument('--sac_checkpoint', default=None, help='skrl SAC checkpoint (rl.m2.train_sac) instead of --checkpoint')
 parser.add_argument('--scratch_from', default='descend', choices=['descend', 'close'], help='phase at which the from-scratch policy takes over the command')
 parser.add_argument('--scratch', action='store_true', help='policy trained with train_ppo --scratch (from-scratch baseline)')
+parser.add_argument('--dump_traj', action='store_true', help='save per-step reference and executed object pose to traj.npz (WP5 comparison figure/video)')
+parser.add_argument('--feas', action='store_true', help='requirement doc WP4 feasibility statistics (joint-limit clamps, joint speed, TCP tracking error per phase)')
 parser.add_argument('--retarget', default=None, choices=[None, 'full', 'bounded', 'se2', 'se2r'], help='B1 baseline instead of a policy')
 args, remaining = parser.parse_known_args()
 if args.video and '--enable_cameras' not in remaining:
@@ -57,7 +59,7 @@ def main():
     pert = sample_perturbations(args.num_envs, args.perturb, args.seed, size_rand)   # same seed/protocol as b0_eval
     env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb=args.perturb,
                       video=args.video, residual=(args.checkpoint or args.sac_checkpoint) is not None, obs_noise=not args.no_obs_noise,
-                      fixed_pert=pert, early_term=False, retarget=args.retarget, stagger=False, geom_obs=args.geom_obs, shape_obs=args.shape_obs, contact_obs=args.contact_obs, post_mask=args.post_mask, scratch=(args.scratch_from if args.scratch else False))
+                      fixed_pert=pert, early_term=False, retarget=args.retarget, stagger=False, geom_obs=args.geom_obs, shape_obs=args.shape_obs, contact_obs=args.contact_obs, post_mask=args.post_mask, scratch=(args.scratch_from if args.scratch else False), feas=args.feas)
     if env.num_cases > 1:
         raise ValueError('eval scores one case per run (final checks are read at the last step); pass a single --case')
     policy = None
@@ -83,6 +85,7 @@ def main():
     tot = torch.zeros(n, device=device)
     t0 = time.time()
     dump = dict(act=[], phase=[], width_cmd=[], k=[]) if args.dump_actions else None
+    traj = dict(ref_p=[], ref_q=[], obj_p=[], obj_q=[], pos_err=[], rot_err=[], phase=[]) if args.dump_traj else None
     for i in range(env.max_episode_length):
         with torch.inference_mode():
             a = policy(obs) if policy is not None else torch.zeros(n, env.num_actions, device=device)
@@ -93,6 +96,11 @@ def main():
             kk = torch.minimum((env.k - 1).clamp(min=0), env.Tn - 1)
             dump['act'].append(at.cpu().numpy()); dump['k'].append(kk.cpu().numpy())
             dump['phase'].append(env.phase[env.case_of_env, kk].cpu().numpy()); dump['width_cmd'].append(env.width[env.case_of_env, kk].cpu().numpy())
+        if traj is not None:
+            kk = torch.minimum((env.k - 1).clamp(min=0), env.Tn - 1)
+            for key_, v_ in zip(('ref_p', 'ref_q', 'obj_p', 'obj_q', 'pos_err', 'rot_err'), env.dbg_track):
+                traj[key_].append(v_.cpu().numpy())
+            traj['phase'].append(env.phase[env.case_of_env, kk].cpu().numpy())
         act_abs += at.abs()
         act_sq += at * at
         if writer is not None:
@@ -131,10 +139,17 @@ def main():
                    residual_bounds=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M), decimation=DECIMATION,
                    obs_noise=not args.no_obs_noise, wall_time_s=time.time() - t0, nominal_source=meta.get('nominal_source'),
                    residual_mean_abs=(act_abs.mean(0) / steps).cpu().tolist(),
-                   track={k: float(v.mean()) for k, v in env.last_track.items()},
-                   track_success_only={k: (float(v[success].mean()) if success.any() else None) for k, v in env.last_track.items()})
+                   track={k: float(torch.nanmean(v)) for k, v in env.last_track.items()},
+                   track_success_only={k: (float(torch.nanmean(v[success])) if success.any() else None) for k, v in env.last_track.items()})
+    if args.feas:
+        fz = env.last_feas
+        summary['feasibility'] = dict(phases=env.names, clamp_frac_mean=fz['clamp_frac'].mean(0).tolist(), tcp_err_max_m=fz['tcp_err_max_m'].max(0).tolist(),
+                                      joint_speed_ratio_max=float(fz['joint_speed_ratio_max'].max()))
+        np.savez_compressed(args.output / 'feasibility.npz', phases=np.array(env.names), clamp_trace=np.array(env.fz_trace, np.float32), **fz)
     (args.output / 'summary.json').write_text(json.dumps(summary, indent=2))
     (args.output / 'per_env.json').write_text(json.dumps(per_env, indent=1))
+    if traj is not None:
+        np.savez_compressed(args.output / 'traj.npz', phases=np.array(env.names), success=success.cpu().numpy(), **{k: np.stack(v) for k, v in traj.items()})
     if dump is not None:
         np.savez_compressed(args.output / 'actions.npz', phases=np.array(env.names), **{k: np.stack(v) for k, v in dump.items()})
     print(json.dumps({k: summary[k] for k in ('success_rate', 'check_rates', 'residual_mean_abs', 'wall_time_s')}, indent=1))

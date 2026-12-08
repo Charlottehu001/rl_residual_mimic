@@ -66,6 +66,7 @@ ACTION_SMOOTH = 0.5      # applied = 0.5*previous applied + 0.5*tanh(a): first-o
 TRACK_KP = 1.0 / 0.03 ** 2
 TRACK_KR = 1.0 / 0.3
 TRACK_W = 0.1
+FRANKA_QD_MAX = torch.tensor([2.175, 2.175, 2.175, 2.175, 2.61, 2.61, 2.61])   # rad/s, Franka Emika joint velocity limits (FCI documentation)
 DELTA_GAIN = 5.0         # rev.3 'delta' mode: dense terms become K*(phi_t - phi_{t-1}) (potential-based shaping)
 
 
@@ -96,7 +97,7 @@ def shape_descriptor(pts):
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
                  obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs', stagger=True,
-                 shape_aug=None, geom_obs=False, shape_obs=False, post_mask=False, contact_obs=False, scratch=False, track_w=TRACK_W):
+                 shape_aug=None, geom_obs=False, shape_obs=False, post_mask=False, contact_obs=False, scratch=False, track_w=TRACK_W, feas=False):
         # One or several cases (nominal dirs). With several, env i runs case i % C: a different object USD, start pose,
         # place goal and nominal per case; everything scene-level (gripper gains, solver, acceptance, phases) must agree.
         self.case_dirs = [Path(c) for c in (case_dir if isinstance(case_dir, (list, tuple)) else [case_dir])]
@@ -140,6 +141,7 @@ class ResidualEnv(VecEnv):
         self.stagger = stagger            # rev.3: desynchronise envs at the first reset (negative k = idle at cmd[0])
         self.reward_terms = reward_terms  # diagnostics only: keep a subset of reward terms
         self.track_w = track_w
+        self.feas_on = feas               # eval only (requirement doc WP4 feasibility): joint-limit clamps, joint speed, TCP tracking error per phase
         self.reward_scale = reward_scale
         self.retarget_shift = None
 
@@ -378,6 +380,11 @@ class ResidualEnv(VecEnv):
         self.hold_two_finger = torch.zeros(n, device=device)
         self.hold_steps = torch.zeros(n, device=device)
         self.wd_force_max = torch.zeros(n, device=device)
+        P_ = len(meta['phases'])
+        self.fz_clamp, self.fz_steps, self.fz_terr = (torch.zeros(n, P_, device=device) for _ in range(3))
+        self.fz_vmax = torch.zeros(n, device=device)
+        self.fz_trace = []
+        self.fz_reach = torch.full((n,), float('nan'), device=device)   # TCP error vs the planned grasp on the actual object at first two-finger contact
         self.trk = torch.zeros(n, 5, device=device)   # carry-phase sums: pos err, rot err, steps, max pos err, max rot err
         self.snap = {ph_: dict(pos=torch.zeros(n, 3, device=device), quat=torch.zeros(n, 4, device=device),
                                bottom=torch.zeros(n, device=device), motor=torch.zeros(n, device=device))
@@ -472,6 +479,7 @@ class ResidualEnv(VecEnv):
         self.hold_steps[ids] = 0
         self.wd_force_max[ids] = 0
         self.trk[ids] = 0
+        self.fz_clamp[ids] = 0; self.fz_steps[ids] = 0; self.fz_terr[ids] = 0; self.fz_vmax[ids] = 0; self.fz_reach[ids] = float('nan')
         self.ik.reset(ids)
 
     def reset(self):
@@ -605,12 +613,20 @@ class ResidualEnv(VecEnv):
                 self.s_on = self.s_on | take
                 tcp_cmd = torch.where(self.s_on[:, None], torch.cat([self.s_p, self.s_q], 1), tcp_cmd)
             hand_cmd = torch.cat(combine_frame_transforms(tcp_cmd[:, :3], tcp_cmd[:, 3:], -self.tcp_off, self.ident), 1)
-            hpos_b, hquat_b, _, _ = self._tcp_actual()
+            hpos_b, hquat_b, tp_now, _ = self._tcp_actual()
             self.ik.set_command(hand_cmd)
             jac = self.robot.root_physx_view.get_jacobians()[:, self.jac_id, :, self.arm_ids]
             q = self.robot.data.joint_pos[:, self.arm_ids]
             target = self.ik.compute(hpos_b, hquat_b, jac, q)
             lim = self.robot.data.soft_joint_pos_limits[:, self.arm_ids]
+            if self.feas_on:
+                ph_k = self.phase[self.case_of_env, kk]
+                ar = torch.arange(self.num_envs, device=self.device)
+                self.fz_clamp[ar, ph_k] += ((target < lim[..., 0]) | (target > lim[..., 1])).any(1).float()
+                self.fz_steps[ar, ph_k] += 1
+                self.fz_trace.append(float(((target < lim[..., 0]) | (target > lim[..., 1])).any(1).float().mean()))   # per physics step (eval runs are not staggered)
+                self.fz_terr[ar, ph_k] = torch.maximum(self.fz_terr[ar, ph_k], torch.linalg.vector_norm(tp_now - tcp_cmd[:, :3], dim=1))
+                self.fz_vmax = torch.maximum(self.fz_vmax, (self.robot.data.joint_vel[:, self.arm_ids].abs() / FRANKA_QD_MAX.to(self.device)).max(1).values)
             if self.retarget == 'se2r':
                 out_of_range = ((target < lim[..., 0]) | (target > lim[..., 1])).any(1)
                 pre = self.is_pre[self.phase[self.case_of_env, kk]] & (self.retarget_wrot[self.case_of_env, kk] > 0)
@@ -662,6 +678,7 @@ class ResidualEnv(VecEnv):
         ref_q = quat_mul(qz_ref, ref[:, 3:])
         tro_pos = torch.linalg.vector_norm(lp - ref_p, dim=1)
         tro_rot = quat_error_magnitude(lq, ref_q)
+        self.dbg_track = (ref_p, ref_q, lp, lq, tro_pos, tro_rot)   # for rl.m2.eval --dump_traj
         terms['track_obj'] = self.track_w * torch.exp(-TRACK_KP * tro_pos ** 2) * torch.exp(-TRACK_KR * tro_rot)
         cf = carry.float()
         self.trk[:, 0] += cf * tro_pos
@@ -669,6 +686,8 @@ class ResidualEnv(VecEnv):
         self.trk[:, 2] += cf
         self.trk[:, 3] = torch.maximum(self.trk[:, 3], cf * tro_pos)
         self.trk[:, 4] = torch.maximum(self.trk[:, 4], cf * tro_rot)
+        first = two & torch.isnan(self.fz_reach) & (pre | carry)
+        self.fz_reach = torch.where(first, reach_err, self.fz_reach)
         terms['contact'] = 0.5 * (carry & two).float()
         terms['lift'] = 0.5 * (self.is_hold[ph] & (bottom > self.acc['hold_min_object_bottom_m'])).float()
         post = self.is_post[ph]
@@ -743,7 +762,11 @@ class ResidualEnv(VecEnv):
             self.last_checks = {k_: v for k_, v in checks.items()}
             nt = self.trk[ids, 2].clamp(min=1)
             self.last_track = dict(track_pos_carry_mean_m=self.trk[ids, 0] / nt, track_rot_carry_mean_rad=self.trk[ids, 1] / nt,
-                                   track_pos_carry_max_m=self.trk[ids, 3], track_rot_carry_max_rad=self.trk[ids, 4])
+                                   track_pos_carry_max_m=self.trk[ids, 3], track_rot_carry_max_rad=self.trk[ids, 4],
+                                   reach_err_at_first_contact_m=self.fz_reach[ids])
+            if self.feas_on:
+                self.last_feas = dict(clamp_frac=(self.fz_clamp[ids] / self.fz_steps[ids].clamp(min=1)).cpu().numpy(),
+                                      tcp_err_max_m=self.fz_terr[ids].cpu().numpy(), joint_speed_ratio_max=self.fz_vmax[ids].cpu().numpy())
             self.episode_stats['success'] += succ.cpu().tolist()
             for e in range(len(ids)):
                 if not succ[e]:
