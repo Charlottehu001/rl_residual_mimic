@@ -1133,7 +1133,7 @@ Same recipe, same training seed, only `track_obj` removed from `--reward_terms` 
 - BBQ seed 1 with tracking reward (34 %) is below no residual (62 %). Lift is solved in every residual run (≥249/256); the whole spread is the withdraw finger-contact check. This is the one failure mode to solve on this object.
 - Milk: spread is in lifting under perturbation.
 
-## 2026-12-08 12:10 — BBQ bottle withdraw contact: it is the gripper base, and it starts during transport
+## 2026-12-08 11:55 — BBQ bottle withdraw contact: it is the gripper base, and it starts during transport
 
 Diagnostic `artifacts/req_wp5/diag_bbq_wd/{b1,track,tracksd1}` (unperturbed, 16 envs, per-link contact force, mean over envs): success 12/16, 14/16, 4/16.
 - The only gripper link besides the two pads that touches the bottle is `base_link` (the palm). It already touches during transport / lower_place (mean 0.1–0.8 N) and stays on the bottle through release, after_release and withdraw. Finger pads are clean after release.
@@ -1142,7 +1142,7 @@ Diagnostic `artifacts/req_wp5/diag_bbq_wd/{b1,track,tracksd1}` (unperturbed, 16 
 - The existing penalty acts only in the withdraw phase, after the cause. Change (one reward term, opt-in `palm`): graded penalty on base_link–object contact in every phase, weight 0.3, same form as `wd_contact`; analogous to Isaac Lab's `undesired_contacts` term. Nominal unchanged.
 - Runs queued after training seed 2: `req4_palm_bottle_bbq_seed{1,0}` (scripts/req_wp5_chain6.sh), evaluated like the others. Stop-loss: if this does not raise the withdraw check on both seeds, the alternative is the nominal clearance, not further reward variants.
 
-## 2026-12-08 13:20 — third regular object: three candidates checked once each, none passes WP4 (uses the true object model)
+## 2026-12-08 12:15 — third regular object: three candidates checked once each, none passes WP4 (uses the true object model)
 
 Goal: replace the OJ carton by a regular-shaped HOT3D object whose demonstration is grasped from above. One build + at most one open-loop replay per candidate (v4 mapping, no changes).
 - `bottle_mustard` (13): no single-hand demonstration (other hand touches the bottle in all 3 clips) -> no nominal.
