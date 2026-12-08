@@ -145,7 +145,8 @@ def main():
         fz = env.last_feas
         summary['feasibility'] = dict(phases=env.names, clamp_frac_mean=fz['clamp_frac'].mean(0).tolist(), tcp_err_max_m=fz['tcp_err_max_m'].max(0).tolist(),
                                       joint_speed_ratio_max=float(fz['joint_speed_ratio_max'].max()))
-        np.savez_compressed(args.output / 'feasibility.npz', phases=np.array(env.names), clamp_trace=np.array(env.fz_trace, np.float32), **fz)
+        np.savez_compressed(args.output / 'feasibility.npz', phases=np.array(env.names), clamp_trace=np.array(env.fz_trace, np.float32),
+                            contact_trace=np.array(env.fz_ctrace, np.float32), contact_bodies=np.array(env.contact.cfg.filter_prim_paths_expr), **fz)
     (args.output / 'summary.json').write_text(json.dumps(summary, indent=2))
     (args.output / 'per_env.json').write_text(json.dumps(per_env, indent=1))
     if traj is not None:

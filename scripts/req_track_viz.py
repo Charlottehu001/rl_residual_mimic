@@ -41,7 +41,7 @@ def shade(ax, label=False):
     for i in range(len(edges) - 1):
         if i % 2 == 0:
             ax.axvspan(t[edges[i]], t[min(edges[i + 1], len(t) - 1)], color='0.93', lw=0)
-        if label:
+        if label and edges[i + 1] - edges[i] > 2:
             ax.text((t[edges[i]] + t[min(edges[i + 1], len(t) - 1)]) / 2, 1.01, names[ph[edges[i]]], rotation=60, fontsize=7,
                     ha='left', va='bottom', transform=ax.get_xaxis_transform())
 
@@ -64,14 +64,14 @@ for arm, c in zip(arms, COL):
     ax[1, 1].plot(t, np.median(rot, 1), color=c, lw=1.8, label=arm['label'])
     ax[1, 1].fill_between(t, np.percentile(rot, 25, 1), np.percentile(rot, 75, 1), color=c, alpha=0.18, lw=0)
 ax[0, 0].set_aspect('equal'); ax[0, 0].set_xlabel('x in robot base frame (m)'); ax[0, 0].set_ylabel('y (m)')
-ax[0, 0].set_title(f'top view, example episode {e}'); ax[0, 0].legend(fontsize=8)
-ax[0, 1].set_xlabel('time (s)'); ax[0, 1].set_ylabel('object centre height (mm)'); ax[0, 1].set_title(f'height, example episode {e}')
+ax[0, 0].set_title(f'top view, example episode {e}'); ax[0, 0].legend(fontsize=8, loc='upper center', bbox_to_anchor=(0.5, -0.14))
+ax[0, 1].set_xlabel('time (s)'); ax[0, 1].set_ylabel('object centre height (mm)'); ax[0, 1].set_title(f'height, example episode {e}', pad=58)
 shade(ax[0, 1], True); ax[0, 1].legend(fontsize=8)
 ax[1, 0].set_xlabel('time (s)'); ax[1, 0].set_ylabel('position error to reference (mm)'); ax[1, 0].set_title('position tracking error (band: 25-75 %)')
 shade(ax[1, 0]); ax[1, 0].legend(fontsize=8)
 ax[1, 1].set_xlabel('time (s)'); ax[1, 1].set_ylabel('orientation error to reference (deg)'); ax[1, 1].set_title('orientation tracking error')
 shade(ax[1, 1]); ax[1, 1].legend(fontsize=8)
-fig.suptitle(f'{a.title}: demonstrated object trajectory vs executed object trajectory', y=0.995)
+fig.suptitle(f'{a.title}: demonstrated object trajectory vs executed object trajectory\n(random start perturbation, 16 episodes)', y=0.995)
 fig.tight_layout()
 fig.savefig(a.out / 'track_compare.png', dpi=110)
 plt.close(fig)

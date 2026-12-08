@@ -161,6 +161,28 @@ def plan_grasp(mesh, frames, per, held, start_f):
                 held_frames=held)
 
 
+PALM_PART, PALM_CLEAR, PALM_BACK_MAX = 'collision_0', 0.015, 0.012   # gripper base to object >= 15 mm; pads stay on the contact line
+                                                                      # (back-off at most 12 mm, pad half-length is 19 mm)
+STABLE_PLACE = os.environ.get('REQ_STABLE_PLACE', '1') == '1'
+
+
+def stable_rest(mesh, R, max_deg=15.0):
+    """Placed orientation -> nearest orientation in which the object rests on a flat support face (feasibility of the placed
+    pose: an object released on an edge tips over and pushes the still-open fingers). Support face = the largest convex-hull
+    facet whose outward normal is within max_deg of straight down; the rotation is the smallest one that levels it."""
+    hull = mesh.convex_hull
+    nrm = hull.facets_normal @ R.T
+    ang = np.degrees(np.arccos(np.clip(-nrm[:, 2], -1, 1)))
+    ok = np.nonzero(ang < max_deg)[0]
+    if not len(ok):
+        return R
+    n = nrm[ok[np.argmax(hull.facets_area[ok])]]
+    ax = np.cross(n, [0, 0, -1.0]); sn = np.linalg.norm(ax)
+    if sn < 1e-6:
+        return R
+    return Rotation.from_rotvec(ax / sn * np.arcsin(min(sn, 1.0))).as_matrix() @ R
+
+
 def feasible_pose(mesh, T_obj, g):
     """Static feasibility filter (gripper parts vs object / table, width that fits). The mapped pose is tried first; if it
     fails, the smallest correction that passes is taken, searched so that the contact position is kept as long as possible
@@ -199,7 +221,15 @@ def feasible_pose(mesh, T_obj, g):
                 ok, why = feas.check(T)
                 tried.append((float(raise_m), aligned, float(tilt), why))
                 if ok:
-                    return T, dict(level=int(raise_m > 0) + int(aligned) + int(tilt > 0), raised_m=float(raise_m), aligned=aligned,
+                    back = 0.0                               # palm (gripper base) clearance: back off along the approach axis
+                    while back < PALM_BACK_MAX:
+                        Hh = T[:3, 3] - (G.PAD_CENTER_Z + back) * T[:3, 2]
+                        if feas.dist(feas.parts[PALM_PART] @ T[:3, :3].T + Hh).min() >= PALM_CLEAR:
+                            break
+                        back += 0.001
+                    T[:3, 3] -= back * T[:3, 2]
+                    tried.append(('palm_back_m', back))
+                    return T, dict(palm_back_m=float(back), level=int(raise_m > 0) + int(aligned) + int(tilt > 0), raised_m=float(raise_m), aligned=aligned,
                                    align_deg=align_deg if aligned else 0.0, tilt_deg=float(tilt), width_m=float(w), tried=tried)
     raise ValueError('no feasible grasp pose: ' + '; '.join(str(t) for t in tried[-8:]))
 
@@ -243,6 +273,8 @@ def build(name):
         mid = 0.5 * (d[0, :2] + d[-1, :2])
         scale = min(1.0, G.WORK_R / np.linalg.norm(d[:, :2] - mid, axis=1).max())
         R0, R1 = traj[0], traj[-1]
+        if STABLE_PLACE:
+            R1 = stable_rest(mesh, R1)
         z0, z1 = G.rest_center_z(mesh, R0), G.rest_center_z(mesh, R1)
         start = np.array([G.CENTER_XY[0] - scale * mid[0], G.CENTER_XY[1] - scale * mid[1], z0])
         tn = np.linspace(0, 1, len(d))

@@ -384,6 +384,7 @@ class ResidualEnv(VecEnv):
         self.fz_clamp, self.fz_steps, self.fz_terr = (torch.zeros(n, P_, device=device) for _ in range(3))
         self.fz_vmax = torch.zeros(n, device=device)
         self.fz_trace = []
+        self.fz_ctrace = []
         self.fz_reach = torch.full((n,), float('nan'), device=device)   # TCP error vs the planned grasp on the actual object at first two-finger contact
         self.trk = torch.zeros(n, 5, device=device)   # carry-phase sums: pos err, rot err, steps, max pos err, max rot err
         self.snap = {ph_: dict(pos=torch.zeros(n, 3, device=device), quat=torch.zeros(n, 4, device=device),
@@ -809,6 +810,8 @@ class ResidualEnv(VecEnv):
         self.hold_steps += hold.float()
         wd = self.is_wd[ph]
         self.wd_force_max = torch.where(wd, torch.maximum(self.wd_force_max, fn[:, GRIPPER_IDX].max(1).values), self.wd_force_max)
+        if self.feas_on:   # eval-only diagnostic: mean contact force per filtered body per physics step (which link touches, when)
+            self.fz_ctrace.append(fn.mean(0).cpu().numpy())
         # phase-end snapshots
         nxt = torch.minimum(kk + 1, self.Tn - 1)
         last = (kk == self.Tn - 1) | (self.phase[self.case_of_env, nxt] != ph)
