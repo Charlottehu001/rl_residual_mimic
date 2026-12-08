@@ -1161,3 +1161,17 @@ Goal: replace the OJ carton by a regular-shaped HOT3D object whose demonstration
 
 - Milk carton: the residual improves on no residual in all three seeds (+20 to +36 pts random), but WP5 acceptance is not met (87 % < 90 %, 55 % < 70 %). Seed 0 was the best of three, not typical.
 - BBQ bottle: the residual is on average WORSE than no residual (46 % vs 62 % random, 48 % vs 72 % unperturbed). Lift ≥246/256 in every seed; all loss is the withdraw contact check (gripper base on the bottle, see 11:55 entry). Palm-penalty runs started 14:02.
+
+## 2026-12-08 16:10 — palm-contact penalty on the BBQ bottle: withdraw contact largely removed on both seeds (post-hoc, true object model)
+
+One reward term added to the tracking recipe (`palm`, weight 0.3, all phases); nominal unchanged. `req4_palm_bottle_bbq_seed{0,1}`.
+
+| BBQ bottle | unperturbed | random (4×64) | lift (random) | withdraw without contact (random) |
+|---|---|---|---|---|
+| B1-se2 (no residual) | 46/64 (72 %) | 159/256 (62 %) | 206 | 210 |
+| residual + tracking, seed 0 / 1 | 50, 12 /64 | 170, 86 /256 (66, 34 %) | 249, 255 | 179, 94 |
+| residual + tracking + palm, seed 0 / 1 | 50, 57 /64 (78, 89 %) | 199, 229 /256 (78, 89 %) | 255, 253 | 205, 244 |
+
+- Same seeds, one variable: random success +12 pts (seed 0) and +56 pts (seed 1); the seed that pressed the bottle against the base no longer does.
+- WP5 acceptance on the BBQ bottle: perturbed > 70 % met on both seeds; unperturbed > 90 % not met (78 %, 89 %). Remaining failures are still the withdraw contact check.
+- Queued: third seed on BBQ; the same recipe on the milk carton (3 seeds) so both objects use one reward recipe.
