@@ -1149,3 +1149,15 @@ Goal: replace the OJ carton by a regular-shaped HOT3D object whose demonstration
 - `bottle_ranch` (15, clip 2187): approach 76° from down, 27 unreachable steps in the best of 48 heading/flip candidates (0 fully reachable) -> same situation as the OJ carton, not replayed.
 - `can_tomato_sauce` (12, clip 2965): approach 11° from down, 0 unreachable steps. Replay `artifacts/req_wp4/replay_v4/can_tomato_sauce_b0_none`: 0/16. Lifted and held in 16/16 (contact error 2.4 mm), but the human pinches the can at the top rim; with two pads across the rim the can swings in the grip (orientation error up to 50–58° in carry), is set down 43–46 mm off and is touched during withdraw (2–5.6 N).
 - No further candidates or fixes tried (stop-loss on nominal changes). Main objects with WP4 passed remain milk carton and BBQ bottle.
+
+## 2026-12-08 14:05 — three training seeds on the v4 mapping, residual with tracking reward (post-hoc, true object model)
+
+| object | arm | unperturbed | random (4×64 per seed) |
+|---|---|---|---|
+| milk carton | B1-se2 (no residual) | 45/64 (70 %) | 76/256 (30 %) |
+| milk carton | residual + tracking, seeds 0/1/2 | 58, 53, 56 /64 (mean 87 %) | 168, 127, 130 /256 (66, 50, 51 %; mean 55 %) |
+| BBQ bottle | B1-se2 (no residual) | 46/64 (72 %) | 159/256 (62 %) |
+| BBQ bottle | residual + tracking, seeds 0/1/2 | 50, 12, 30 /64 (mean 48 %) | 170, 86, 94 /256 (66, 34, 37 %; mean 46 %) |
+
+- Milk carton: the residual improves on no residual in all three seeds (+20 to +36 pts random), but WP5 acceptance is not met (87 % < 90 %, 55 % < 70 %). Seed 0 was the best of three, not typical.
+- BBQ bottle: the residual is on average WORSE than no residual (46 % vs 62 % random, 48 % vs 72 % unperturbed). Lift ≥246/256 in every seed; all loss is the withdraw contact check (gripper base on the bottle, see 11:55 entry). Palm-penalty runs started 14:02.
