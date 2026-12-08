@@ -1117,3 +1117,18 @@ Same recipe, same training seed, only `track_obj` removed from `--reward_terms` 
 - BBQ: the residual fixes lifting with or without the tracking reward (206 → ~250/256), but increases finger contact during withdraw; without the tracking reward it is worse than no residual at all. The remaining BBQ failures are this one check in every arm. Even B1-se2 unperturbed fails it 17/64 while open-loop replay with the true pose passes 16/16 -> the contact comes from the noisy pose estimate / residual shifting the gripper at release, and the current `wd_clean` reward does not teach the residual to avoid it.
 - WP5 acceptance still not met under perturbation (66 % < 70 %) on either object; BBQ unperturbed 78 % < 90 %.
 - Next: seeds 1 and 2 (running); look at where in the withdraw the BBQ contact happens (per-link contact trace) before changing anything.
+
+## 2026-12-08 11:40 — training seed 1 on the v4 mapping (with tracking reward): large seed variance, earlier ablation reading weakened
+
+`req4_track_<case>_seed1`, same recipe as seed 0. Random = 4×64 episodes.
+
+| object | training seed | unperturbed | random | lift (random) | withdraw without finger contact (random) |
+|---|---|---|---|---|---|
+| milk carton | 0 | 58/64 | 168/256 (66 %) | 189 | 246 |
+| milk carton | 1 | 53/64 | 127/256 (50 %) | 158 | 244 |
+| BBQ bottle | 0 | 50/64 | 170/256 (66 %) | 249 | 179 |
+| BBQ bottle | 1 | 12/64 | 86/256 (34 %) | 255 | 94 |
+
+- Seed-to-seed spread (16 pts milk, 33 pts BBQ) is as large as the tracking on/off difference measured at seed 0 (14 / 30 pts). The statement "tracking reward helps under perturbation" from the 09:30 entry is therefore NOT supported yet; it needs the off-arm at more seeds.
+- BBQ seed 1 with tracking reward (34 %) is below no residual (62 %). Lift is solved in every residual run (≥249/256); the whole spread is the withdraw finger-contact check. This is the one failure mode to solve on this object.
+- Milk: spread is in lifting under perturbation.
