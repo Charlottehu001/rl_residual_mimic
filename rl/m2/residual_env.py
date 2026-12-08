@@ -50,6 +50,7 @@ CARRY = ('lift', 'hold', 'transport', 'lower_place')
 POST = ('release', 'after_release', 'withdraw', 'observe_clear')
 NUM_ACTIONS = 7
 SUCCESS_BONUS = 20.0
+PALM_COL, PALM_W = 9, 0.3   # 'palm' reward term (opt-in): contact-sensor column of the gripper base_link, weight
 WD_CLEAN_BONUS = 5.0    # PPO-1 event reward, only active when 'wd_clean' is in reward_terms
 LIFT_BONUS = 5.0         # rev.3: sparse bonus at the end of 'lift' (object off the table in a two-finger grasp)
 WD_FORCE_CAP_N = 1.0     # rev.4: graded withdraw-contact penalty cap
@@ -709,6 +710,12 @@ class ResidualEnv(VecEnv):
         # small residual change that reduces a brush produces a graded per-step signal instead of a 0/1 flip.
         wd_f = fn[:, GRIPPER_IDX].max(1).values
         terms['wd_contact'] = -self.is_wd[ph].float() * (0.5 * (wd_f > 0.05).float() + torch.clamp(wd_f, max=WD_FORCE_CAP_N) / WD_FORCE_CAP_N)
+        # 2026-12-08: 'palm' (opt-in). Graded penalty in every phase for contact between the object and the gripper base
+        # (base_link, sensor column 9). Diagnostic artifacts/req_wp5/diag_bbq_wd: on the BBQ bottle the base already rests on
+        # the object during transport and keeps touching through the withdraw; the withdraw-only penalty arrives after the
+        # cause (same idea as the 'undesired_contacts' penalty term of Isaac Lab's MDP library).
+        palm_f = fn[:, PALM_COL]
+        terms['palm'] = -PALM_W * (0.5 * (palm_f > 0.05).float() + torch.clamp(palm_f, max=WD_FORCE_CAP_N) / WD_FORCE_CAP_N)
         terms['action'] = -0.05 * (a * a).sum(1)
         fell = (lp[:, 2] < -0.05) | (carry & (track_err > 0.25))
         terms['fell'] = -2.0 * fell.float()
@@ -724,7 +731,7 @@ class ResidualEnv(VecEnv):
             target = torch.clamp(des_p - self.cmd[self.case_of_env, kk, :3], -RES_POS_M, RES_POS_M)
             terms['mimic'] = -pre.float() * torch.linalg.vector_norm(d_pos - target, dim=1) / RES_POS_M
         for k_, v in terms.items():
-            if (self.reward_terms is None and k_ not in ('wd_clean', 'track_obj')) or (self.reward_terms is not None and k_ in self.reward_terms):
+            if (self.reward_terms is None and k_ not in ('wd_clean', 'track_obj', 'palm')) or (self.reward_terms is not None and k_ in self.reward_terms):
                 rew += v * self.reward_scale
         timeout = self.k >= self.Tn
         done = timeout | (fell & self.early_term)
