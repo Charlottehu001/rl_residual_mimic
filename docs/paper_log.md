@@ -1187,3 +1187,19 @@ One reward term added to the tracking recipe (`palm`, weight 0.3, all phases); n
 - WP5 acceptance, BBQ bottle: perturbed > 70 % met in all three seeds (min 78 %); unperturbed > 90 % not met (78, 89, 89 %).
 - Figure/videos: artifacts/req_wp5/viz4_bottle_bbq/palm_compare/ (seed 1). The palm policy carries the bottle ~5° more tilted than the reference (orientation error ~10° vs ~5° in hold): it trades some tracking for clearance from the base.
 - Milk carton with the same recipe: 3 seeds running from 17:11.
+
+## 2026-12-08 20:55 — milk carton with the palm recipe (3 seeds); failure pockets = start yaw > +19° (joint limits) and size < 0.94
+
+`req4_palm_carton_milk_seed{0,1,2}` (v4 mapping; post-hoc, true object model).
+
+| milk carton | unperturbed (64) | random (4×64) |
+|---|---|---|
+| B1-se2 (no residual) | 45 (70 %) | 76 (30 %) |
+| residual + tracking, seeds 0/1/2 | 58, 53, 56 (87 %) | 66, 50, 51 % (mean 55 %) |
+| residual + tracking + palm, seeds 0/1/2 | 60, 59, 57 (92 %) | 55, 64, 64 % (mean 61 %) |
+
+- Unperturbed > 90 % met on average (94, 92, 89 %); perturbed 61 % < 70 %.
+- Breakdown of the 768 perturbed palm-recipe episodes by perturbation quintile: start yaw > +19°: success 26 % (lift 29 %) vs 73–75 % in the three lower quintiles; size scale < 0.94: success 18 %; mass, friction, xy offset: no strong dependence (48–72 %).
+- Cause of the yaw pocket (offline kinematics, rl/m1/req_kin.py, whole path turned about the object start): unreachable steps 24–57 of 1170 for yaw −30…+10°, but 1014 at +20° and 1032 at +30°. The v3/v4 heading search scored only the unperturbed pose and picked a heading with no margin on one side. BBQ bottle: ≤31 steps at any yaw, and no yaw pocket in its results.
+- Protocol note: the "random" protocol scales the object by ±10 %, mass 0.5–2, friction 0.5–1.2. The requirement doc's WP5 acceptance names ±5 cm / ±30°, and its simulation section randomises scale ±5 %. Restricted post hoc to |size−1| ≤ 5 % (n=366): milk carton palm recipe 75 %, BBQ bottle 85 %; no residual 39 % / 76 %. Not used as the headline number; protocol unchanged, to be decided by the user.
+- Change (WP4 feasibility filter, one cause): heading search now also counts unreachable steps at start yaw ±30° (`REQ_YAW_ROBUST=1`, output `nominal_req_v5`). Milk carton: heading +60° flipped, unreachable 24 / 29 / 44 steps at 0 / −30 / +30° (was 24 / 57 / 1032). BBQ bottle: heading −30°, 0 / 0 / 0. This is a further nominal change after I had said nominal changes were stopped; reason: new measured cause affecting a fifth of the perturbed episodes.

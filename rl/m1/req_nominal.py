@@ -164,6 +164,7 @@ def plan_grasp(mesh, frames, per, held, start_f):
 PALM_PART, PALM_CLEAR, PALM_BACK_MAX = 'collision_0', 0.015, 0.012   # gripper base to object >= 15 mm; pads stay on the contact line
                                                                       # (back-off at most 12 mm, pad half-length is 19 mm)
 STABLE_PLACE = os.environ.get('REQ_STABLE_PLACE', '1') == '1'
+YAW_ROBUST = os.environ.get('REQ_YAW_ROBUST', '0') == '1'   # v5: heading search also scores the +-30 deg start-yaw perturbations
 
 
 def stable_rest(mesh, R, max_deg=15.0):
@@ -350,9 +351,19 @@ def build(name):
             r = K.rollout(c['tcp'][::10].astype(float), 10 * DT)
             ph10 = np.array(c['phase'])[::10]
             bad = r['clamp'] | (r['speed_ratio'] > 1.0) & (ph10 > 0)
-            search.append(dict(psi_deg=psi, flip=flip, unreachable_steps=int(bad.sum()), clamp_steps=int(r['clamp'].sum()),
+            pert = {}
+            if YAW_ROBUST:   # v5: also count unreachable steps with the whole path turned about the object start by the
+                # start-yaw perturbation limits of the evaluation protocol (WP5: +-30 deg), so the chosen heading keeps margin
+                for th in (-30, 30):
+                    Rz = Rotation.from_euler('z', th, degrees=True)
+                    t = c['tcp'][::10].astype(float).copy()
+                    t[:, :3] = c['start'] + Rz.apply(t[:, :3] - c['start'])
+                    t[:, 3:] = (Rz * Rotation.from_quat(t[:, 3:])).as_quat()
+                    rr = K.rollout(t, 10 * DT)
+                    pert[th] = int((rr['clamp'] | (rr['speed_ratio'] > 1.0) & (ph10 > 0)).sum())
+            search.append(dict(psi_deg=psi, flip=flip, unreachable_steps=int(bad.sum()), unreachable_yaw_pert=pert, cost=int(bad.sum()) + sum(pert.values()), clamp_steps=int(r['clamp'].sum()),
                                pos_err_max_mm=float(1000 * r['pos_err'][ph10 > 0].max()), speed_ratio_max=float(r['speed_ratio'][ph10 > 0].max())))
-    best = min(search, key=lambda e: (e['unreachable_steps'], abs(e['psi_deg']), e['flip']))
+    best = min(search, key=lambda e: (e['cost'], abs(e['psi_deg']), e['flip']))
     c = make(best['psi_deg'], best['flip'])
     tcp, ref, phase, width, yaw, scale, start, R0, place = (c[k] for k in ('tcp', 'ref', 'phase', 'width', 'yaw', 'scale', 'start', 'R0', 'place'))
     T_grasp, T_place, app_w, demo_dur, tr_dur = (c[k] for k in ('T_grasp', 'T_place', 'app_w', 'demo_dur', 'tr_dur'))
