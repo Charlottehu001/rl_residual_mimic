@@ -31,6 +31,27 @@ def sample_perturbations(n, mode, seed, size_rand=False):
         p['mass_scale'] = np.exp(g.uniform(np.log(lo), np.log(hi), n))
         p['friction_scale'] = g.uniform(*RANGES['friction_scale'], n)
         p['size_scale'] = g.uniform(*RANGES['size_scale'], n) if size_rand else np.ones(n)
+    elif mode.startswith('rand:'):
+        # staged protocol (supervisor, 2026-12-08): one perturbation family at a time, e.g. 'rand:xy', 'rand:xy+yaw',
+        # 'rand:xy+yaw+phys', 'rand:xy+yaw+phys+size'. Same ranges and the same draw order as 'random', so the full
+        # combination reproduces 'random' exactly; families that are off keep their neutral value.
+        on = set(mode[5:].split('+'))
+        assert on <= {'xy', 'yaw', 'phys', 'size'}, mode
+        r = RANGES['xy_radius_m'] * np.sqrt(g.uniform(0, 1, n))
+        a = g.uniform(0, 2 * np.pi, n)
+        yaw = g.uniform(-RANGES['yaw_deg'], RANGES['yaw_deg'], n)
+        lo, hi = RANGES['mass_scale']
+        mass = np.exp(g.uniform(np.log(lo), np.log(hi), n))
+        fric = g.uniform(*RANGES['friction_scale'], n)
+        size = g.uniform(*RANGES['size_scale'], n) if size_rand else np.ones(n)
+        if 'xy' in on:
+            p['dx'], p['dy'] = r * np.cos(a), r * np.sin(a)
+        if 'yaw' in on:
+            p['yaw_deg'] = yaw
+        if 'phys' in on:
+            p['mass_scale'], p['friction_scale'] = mass, fric
+        if 'size' in on:
+            p['size_scale'] = size
     elif mode.startswith('sweep'):
         levels = SWEEPS[mode]
         if n % len(levels):
