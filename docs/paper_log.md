@@ -1141,3 +1141,11 @@ Diagnostic `artifacts/req_wp5/diag_bbq_wd/{b1,track,tracksd1}` (unperturbed, 16 
 - Open-loop replay with the true pose has no base contact (16/16); with observation noise (5 mm position bias s.d., 3° yaw) the 15 mm static base clearance of the v4 nominal is partly used up.
 - The existing penalty acts only in the withdraw phase, after the cause. Change (one reward term, opt-in `palm`): graded penalty on base_link–object contact in every phase, weight 0.3, same form as `wd_contact`; analogous to Isaac Lab's `undesired_contacts` term. Nominal unchanged.
 - Runs queued after training seed 2: `req4_palm_bottle_bbq_seed{1,0}` (scripts/req_wp5_chain6.sh), evaluated like the others. Stop-loss: if this does not raise the withdraw check on both seeds, the alternative is the nominal clearance, not further reward variants.
+
+## 2026-12-08 13:20 — third regular object: three candidates checked once each, none passes WP4 (uses the true object model)
+
+Goal: replace the OJ carton by a regular-shaped HOT3D object whose demonstration is grasped from above. One build + at most one open-loop replay per candidate (v4 mapping, no changes).
+- `bottle_mustard` (13): no single-hand demonstration (other hand touches the bottle in all 3 clips) -> no nominal.
+- `bottle_ranch` (15, clip 2187): approach 76° from down, 27 unreachable steps in the best of 48 heading/flip candidates (0 fully reachable) -> same situation as the OJ carton, not replayed.
+- `can_tomato_sauce` (12, clip 2965): approach 11° from down, 0 unreachable steps. Replay `artifacts/req_wp4/replay_v4/can_tomato_sauce_b0_none`: 0/16. Lifted and held in 16/16 (contact error 2.4 mm), but the human pinches the can at the top rim; with two pads across the rim the can swings in the grip (orientation error up to 50–58° in carry), is set down 43–46 mm off and is touched during withdraw (2–5.6 N).
+- No further candidates or fixes tried (stop-loss on nominal changes). Main objects with WP4 passed remain milk carton and BBQ bottle.
