@@ -208,10 +208,13 @@ def build(name):
     oid = G.IDS[name]
     mesh = trimesh.load(G.MODELS / f'obj_{oid:06d}.glb', force='mesh')
     rejected = {}
-    for key, scr in G.candidates(oid):          # same clip rule as gt_nominal: shortest path, no hand-over
+    skip = int(os.environ.get('REQ_CLIP', '0'))  # 0 = gt_nominal's rule (shortest path, no hand-over); k = the k-th further eligible demonstration
+    for key, scr in G.candidates(oid):
         hit = G.other_hand_contact(mesh, scr['run'], oid, scr['active_hand'], scr['move_start'], scr['move_end'])
-        if not hit:
+        if not hit and skip == 0:
             break
+        if not hit:
+            skip -= 1; rejected[key] = 'eligible, not selected (REQ_CLIP)'; continue
         rejected[key] = f'other hand touches object in {len(hit)} carry frames'
     else:
         raise ValueError(f'no single-hand run: {rejected}')
