@@ -1099,3 +1099,21 @@ v2.3 改掉了这两条前提，而我提出建议前没有读要求书。这是
 - 图/视频：`artifacts/req_wp5/viz4_{carton_milk,bottle_bbq}/track_compare.png` 及同目录 mp4（16 回合、随机扰动种子 0）。
   图中松开后参考高度比物体高约 10 mm：环境里的参考物体轨迹由夹爪指令推出，名义在 10 mm 高处松手，参考没有包含最后这段下落；跟踪统计只取搬运段，不受影响。
 - 排队：v4 上去掉跟踪奖励的对照（同种子）→ 训练种子 1、2 → 旧映射开/关对比 → 汤罐（`scripts/req_night_queue.sh`）。
+
+## 2026-12-08 09:30 — WP5 ablation on the v4 mapping: tracking reward on vs off (seed 0, post-hoc, uses the true object model)
+
+Same recipe, same training seed, only `track_obj` removed from `--reward_terms` (`req4_notrack_<case>_seed0`). 64 envs per cell; random = ±5 cm / ±30° plus mass/friction/size, 4 eval seeds.
+
+| object | arm | unperturbed | random (4×64) | lift (random) | withdraw without finger contact (random) | carry tracking error (random) |
+|---|---|---|---|---|---|---|
+| milk carton | B1-se2 (no residual) | 45/64 | 76/256 (30 %) | 96/256 | 247/256 | 104–131 mm |
+| milk carton | residual, no tracking reward | 60/64 | 133/256 (52 %) | 171/256 | 234/256 | 52–70 mm |
+| milk carton | residual + tracking reward | 58/64 | 168/256 (66 %) | 189/256 | 246/256 | 45–68 mm |
+| BBQ bottle | B1-se2 (no residual) | 46/64 | 159/256 (62 %) | 206/256 | 210/256 | 32–44 mm |
+| BBQ bottle | residual, no tracking reward | 24/64 | 93/256 (36 %) | 252/256 | 100/256 | 11–15 mm |
+| BBQ bottle | residual + tracking reward | 50/64 | 170/256 (66 %) | 249/256 | 179/256 | 10–14 mm |
+
+- Tracking reward helps under perturbation on both objects (milk +14 pts, BBQ +30 pts), single training seed. Unperturbed milk: no difference (60 vs 58).
+- BBQ: the residual fixes lifting with or without the tracking reward (206 → ~250/256), but increases finger contact during withdraw; without the tracking reward it is worse than no residual at all. The remaining BBQ failures are this one check in every arm. Even B1-se2 unperturbed fails it 17/64 while open-loop replay with the true pose passes 16/16 -> the contact comes from the noisy pose estimate / residual shifting the gripper at release, and the current `wd_clean` reward does not teach the residual to avoid it.
+- WP5 acceptance still not met under perturbation (66 % < 70 %) on either object; BBQ unperturbed 78 % < 90 %.
+- Next: seeds 1 and 2 (running); look at where in the withdraw the BBQ contact happens (per-link contact trace) before changing anything.
