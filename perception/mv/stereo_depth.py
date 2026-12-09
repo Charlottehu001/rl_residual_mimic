@@ -46,6 +46,7 @@ def main():
     ap.add_argument('case'); ap.add_argument('--score', action='store_true'); ap.add_argument('--every', type=int, default=1)
     ap.add_argument('--f', type=float, default=400.0); ap.add_argument('--size', type=int, default=800)
     ap.add_argument('--zmin', type=float, default=0.25); ap.add_argument('--save', action='store_true')
+    ap.add_argument('--ext', default=None, help='score the saved <frame>_depth_<ext>.png (e.g. learned) instead of computing SGBM depth')
     a = ap.parse_args()
     meta = json.loads((ROOT / a.case / 'meta.json').read_text())
     oid = int(meta['clip_key'].split(':')[0])
@@ -75,11 +76,15 @@ def main():
                 vr = remap(ir, camera_from_json(cams[R]), Tr, Rv, a.f, a.size)
                 gl = clahe.apply(cv2.cvtColor(vl, cv2.COLOR_BGR2GRAY) if vl.ndim == 3 else vl)
                 gr = clahe.apply(cv2.cvtColor(vr, cv2.COLOR_BGR2GRAY) if vr.ndim == 3 else vr)
-                disp = sgbm.compute(gl, gr).astype(np.float32) / 16
-                depth = np.where(disp > 0.5, a.f * b / np.maximum(disp, 0.5), 0).astype(np.float32)
+                name = f'{clip:06d}_{k}'
+                if a.ext:
+                    depth = cv2.imread(str(out / f'{name}_depth_{a.ext}.png'), -1).astype(np.float32) / 1000
+                else:
+                    disp = sgbm.compute(gl, gr).astype(np.float32) / 16
+                    depth = np.where(disp > 0.5, a.f * b / np.maximum(disp, 0.5), 0).astype(np.float32)
                 Tv = np.eye(4); Tv[:3, :3] = Rv; Tv[:3, 3] = Tl[:3, 3]
                 name = f'{clip:06d}_{k}'
-                if a.save:
+                if a.save and not a.ext:
                     cv2.imwrite(str(out / f'{name}_rgb.png'), vl); cv2.imwrite(str(out / f'{name}_right.png'), vr)
                     cv2.imwrite(str(out / f'{name}_depth.png'), (depth * 1000).astype(np.uint16))
                     np.savez(out / f'{name}_cam.npz', K=K, T_world_from_cam=Tv, baseline_m=b)
@@ -103,7 +108,7 @@ def main():
                             vis[m] = (0.5 * vis[m] + 0.5 * np.array([0, 255, 0])).astype(np.uint8)
                             cv2.imwrite(str(out / f'{name}_gtmask_check.jpg'), vis)
                 rows.append(row)
-    json.dump(rows, open(out / 'score.json', 'w'), indent=1)
+    json.dump(rows, open(out / f'score{"_" + a.ext if a.ext else ""}.json', 'w'), indent=1)
     if a.score:
         S = [r for r in rows if 'err_abs_med_mm' in r]
         g = lambda key: np.array([r[key] for r in S])
