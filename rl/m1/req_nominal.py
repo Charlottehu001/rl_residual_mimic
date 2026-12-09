@@ -199,6 +199,18 @@ def feasible_pose(mesh, T_obj, g):
     nt = mesh.face_normals[trimesh.proximity.closest_point(mesh, [g['thumb_contact_obj']])[2][0]]
     ni = mesh.face_normals[trimesh.proximity.closest_point(mesh, [g['index_contact_obj']])[2][0]]
     ua = R0w @ (ni - nt); ua /= np.linalg.norm(ua)
+    if os.environ.get('REQ_PERCEPTION'):
+        # own perception: each contact is one snapped point, so one of the two normals can sit on an edge bevel (milk carton: index contact
+        # 2 mm from a vertical edge -> diagonal normal). Antipodal test over the three candidates {ni - nt, -nt, ni}: the axis whose two
+        # surface crossings through the contact midpoint have normals most parallel to it (flat pads need opposing faces).
+        def anti(uw):
+            uo = R0w.T @ uw; w_, cl = G.surface_span(mesh, g['contact_midpoint_obj'], uo)
+            if not np.isfinite(w_):
+                return -1.0
+            ends = np.stack([cl - uo * w_ / 2, cl + uo * w_ / 2]); nn = mesh.face_normals[trimesh.proximity.closest_point(mesh, ends)[2]]
+            return float(min(abs(nn[0] @ uo), abs(nn[1] @ uo)))
+        cands = [ua, R0w @ -nt, R0w @ ni]; cands = [c_ if c_ @ u0 > 0 else -c_ for c_ in cands]
+        ua = max(cands, key=anti)
     align_deg = float(np.degrees(np.arccos(np.clip(u0 @ ua, -1, 1))))
     tried = []
     for raise_m in G.RAISE_GRID_M:
@@ -235,6 +247,54 @@ def feasible_pose(mesh, T_obj, g):
     raise ValueError('no feasible grasp pose: ' + '; '.join(str(t) for t in tried[-8:]))
 
 
+PERC = os.environ.get('REQ_PERCEPTION')   # e.g. 'track_fp_mlh': inputs from own perception (artifacts/mv/<case>/<tag>, hands/) instead of GT
+
+
+def own_perception(name, mesh, frames):
+    """Replace the GT inputs of every frame by own perception (no GT left in the mapping):
+      object pose   artifacts/mv/<case>/<PERC>/poses.npz (FoundationPose + stereo depth + hand roll), dataset object model
+      hand          artifacts/mv/<case>/hands/hands.npz (HaWoR, MANO vertices); landmarks = MANO vertices / regressed joints
+      camera        device calibration + headset pose (T_world_from_cam of the rectified left view), only for the view yaw
+      timing        held interval = frames in which the tracked object moves (roll_from_hand report), as in Human2Sim2Robot (object speed)
+      contact       hand accuracy (2-4 cm) does not support a 5 mm contact test: the thumb / index contact points are the nearest object
+                    surface points of the thumb / index tips over the held frames; closing direction = thumb tip -> index tip.
+    The demonstration (which recording, which segment) is still the selected clip = pipeline input."""
+    D = Path(f'artifacts/mv/{name}'); P = np.load(D / PERC / 'poses.npz', allow_pickle=True); H = np.load(D / 'hands/hands.npz', allow_pickle=True)
+    rep = json.loads((D / PERC / 'report.json').read_text()); a, b = rep['held']
+    S = np.load('perception/mv/mano_static.npz'); J = S['J_regressor']
+    assert len(P['names']) == len(frames)
+    hf = {int(k): j for j, k in enumerate(H['frames'])}; Twc = P['T_world_from_cam']
+    q = trimesh.proximity.ProximityQuery(mesh); per = {}
+    for i, f in enumerate(frames):
+        f.pop('landmarks', None); f.pop('verts', None)
+        f['T_obj'] = P['T_world_from_obj'][i].astype(float)
+        f['cam'] = dict(T_world_from_camera=None, own=Twc[i])
+        if i in hf:
+            v = H['vertices_cam_raw'][hf[i]].astype(float) @ Twc[i][:3, :3].T + Twc[i][:3, 3]; jn = J @ v
+            lm = np.full((21, 3), np.nan); lm[G.THUMB], lm[G.INDEX], lm[WRIST], lm[INDEX_ROOT], lm[PINKY_ROOT] = v[745], v[317], jn[0], jn[1], jn[7]
+            f['landmarks'], f['verts'] = lm, v
+    for i in range(max(0, a - 60), min(len(frames), b + 31)):
+        f = frames[i]; per[i] = {k: np.zeros((0, 3)) for k in FINGERS}
+        if a <= i <= b and 'landmarks' in f:
+            T = f['T_obj']
+            if os.environ.get('REQ_HAND_CONTACT', '1') == '1':
+                # contact prior for the monocular depth/size ambiguity of the hand: while the object is held the thumb and index tips are
+                # on its surface, and the object pose is known to < 1 cm. The hand is scaled about the camera centre (image projection
+                # unchanged) by the factor in [0.85, 1.25] that brings both tips closest to the object surface.
+                c = Twc[i][:3, 3]; ss = np.linspace(0.85, 1.25, 41)
+                cand = np.stack([c + s_ * (f['landmarks'][[G.THUMB, G.INDEX]] - c) for s_ in ss])            # (41, 2, 3) world
+                dist = q.on_surface(((cand.reshape(-1, 3) - T[:3, 3]) @ T[:3, :3]))[1].reshape(len(ss), 2).sum(1)
+                sb = float(ss[int(dist.argmin())]); f['hand_scale'] = sb
+                f['landmarks'] = c + sb * (f['landmarks'] - c); f['verts'] = c + sb * (f['verts'] - c)
+            tips = (f['landmarks'][[G.THUMB, G.INDEX]] - T[:3, 3]) @ T[:3, :3]; sp = q.on_surface(tips)[0]
+            per[i]['thumb'], per[i]['index'] = sp[:1], sp[1:2]
+    held = [i for i in range(a, b + 1) if len(per[i]['thumb'])]
+    sc = [frames[i]['hand_scale'] for i in held if 'hand_scale' in frames[i]]
+    if sc:
+        print(name, 'hand scale from the contact prior: median %.3f (p10 %.3f, p90 %.3f)' % (np.median(sc), np.percentile(sc, 10), np.percentile(sc, 90)), flush=True)
+    return a, b, per, held, a, b, {i: bool(a <= i <= b) for i in per}
+
+
 def build(name):
     oid = G.IDS[name]
     mesh = trimesh.load(G.MODELS / f'obj_{oid:06d}.glb', force='mesh')
@@ -251,15 +311,18 @@ def build(name):
         raise ValueError(f'no single-hand run: {rejected}')
     a, b = scr['move_start'], scr['move_end']
     frames, tipbone, vbone = load_run(scr['run'], oid, scr['active_hand'])
-    per = contacts(mesh, frames, tipbone, vbone, a - 60, b + 30)
-    held, c_start, c_end, flag = events(per, a, b)
+    if PERC:
+        a, b, per, held, c_start, c_end, flag = own_perception(name, mesh, frames)
+    else:
+        per = contacts(mesh, frames, tipbone, vbone, a - 60, b + 30)
+        held, c_start, c_end, flag = events(per, a, b)
     if len(held) < 5:
         raise ValueError(f'only {len(held)} frames with thumb and index contact at {CONTACT_THR * 1000:.0f} mm')
     g = plan_grasp(mesh, frames, per, held, c_start)
 
     # ---- workspace mapping, carry path, phases: identical to gt_nominal.build, except the scene heading (see below) ----
     p0 = frames[a]['T_obj'][:3, 3]
-    cam0 = G.T_of(frames[a]['cam']['T_world_from_camera'])[:3, 3]
+    cam0 = frames[a]['cam']['own'][:3, 3] if PERC else G.T_of(frames[a]['cam']['T_world_from_camera'])[:3, 3]
     v = (p0 - cam0)[:2]
     yaw0 = -np.arctan2(v[1], v[0])
     DUR, DT = G.DUR, G.DT
@@ -387,8 +450,8 @@ def build(name):
         unreachable=np.zeros(len(tcp), bool))               # filled by rl/m1/req_feasibility.py from the replay
     G.write_usda(out / 'object.usda', mesh)
     meta = dict(
-        case_id=name, nominal_source='gt', oracle_perception_arm=True, mapping='requirement doc WP4 (rl/m1/req_nominal.py)',
-        gt_used=['HOT3D object CAD mesh', 'HOT3D object 6D trajectory', 'HOT3D UmeTrack hand pose + hand mesh', 'Aria RGB camera pose (view yaw)'],
+        case_id=name, nominal_source=('own_perception:' + PERC if PERC else 'gt'), oracle_perception_arm=not PERC, mapping='requirement doc WP4 (rl/m1/req_nominal.py)',
+        gt_used=(['HOT3D object CAD mesh (known-model setting)', 'clip selection'] if PERC else ['HOT3D object CAD mesh', 'HOT3D object 6D trajectory', 'HOT3D UmeTrack hand pose + hand mesh', 'Aria RGB camera pose (view yaw)']),
         clip_key=key, rejected_clips=rejected, run=scr['run'], move_start=a, move_end=b, active_hand=scr['active_hand'],
         phases=G.PHASES, physics_dt=DT, steps=len(tcp), withdraw_rule=G.WITHDRAW,
         gripper=dict(stiffness=17.0, damping=1.0, effort_limit=6.0), solver_iterations=64,
@@ -411,7 +474,8 @@ def build(name):
                 approach_angle_from_down_deg=float(np.rad2deg(np.arccos(np.clip(-app_w[2], -1, 1)))),
                 grasp_tcp=T_grasp.tolist(), place_tcp=T_place.tolist())
     (out / 'plan.json').write_text(json.dumps(plan, indent=1))
-    figure(out, name, key, mesh, frames, per, g, held)
+    if not PERC:
+        figure(out, name, key, mesh, frames, per, g, held)
     print(name, key, f'held={len(held)} contact {c_start}-{c_end}', f'tipgap={g["human_tip_gap_m"] * 1000:.0f} width={g["width_m"] * 1000:.0f}->{fz["width_m"] * 1000:.0f}mm',
           f'comp={g["thickness_comp_m"] * 1000:.0f} open={g["open_cmd_m"] * 1000:.0f}(human {g["open_human_m"] * 1000:.0f}) close={g["close_cmd_m"] * 1000:.0f}',
           f'palm-vs-wrist={g["palm_vs_wrist_rule_deg"]:.0f}deg', f'feas level={fz["level"]} raise={fz["raised_m"] * 1000:.0f}mm align={fz["align_deg"]:.0f}deg tilt={fz["tilt_deg"]:.0f}deg',
