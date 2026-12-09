@@ -98,7 +98,7 @@ def shape_descriptor(pts):
 class ResidualEnv(VecEnv):
     def __init__(self, case_dir, num_envs, device, seed=0, perturb='random', video=False, residual=True,
                  obs_noise=True, fixed_pert=None, early_term=True, retarget=None, reward_terms=None, reward_scale=1.0, dense_mode='abs', stagger=True,
-                 shape_aug=None, geom_obs=False, shape_obs=False, post_mask=False, contact_obs=False, scratch=False, track_w=TRACK_W, feas=False):
+                 shape_aug=None, geom_obs=False, shape_obs=False, post_mask=False, contact_obs=False, scratch=False, track_w=TRACK_W, feas=False, track_pos_scale=None, track_rot_scale=None):
         # One or several cases (nominal dirs). With several, env i runs case i % C: a different object USD, start pose,
         # place goal and nominal per case; everything scene-level (gripper gains, solver, acceptance, phases) must agree.
         self.case_dirs = [Path(c) for c in (case_dir if isinstance(case_dir, (list, tuple)) else [case_dir])]
@@ -142,6 +142,9 @@ class ResidualEnv(VecEnv):
         self.stagger = stagger            # rev.3: desynchronise envs at the first reset (negative k = idle at cmd[0])
         self.reward_terms = reward_terms  # diagnostics only: keep a subset of reward terms
         self.track_w = track_w
+        # track_obj kernel scales (m, rad); None = the original 3 cm / 0.3 rad
+        self.track_kp = TRACK_KP if track_pos_scale is None else 1.0 / track_pos_scale ** 2
+        self.track_kr = TRACK_KR if track_rot_scale is None else 1.0 / track_rot_scale
         self.feas_on = feas               # eval only (requirement doc WP4 feasibility): joint-limit clamps, joint speed, TCP tracking error per phase
         self.reward_scale = reward_scale
         self.retarget_shift = None
@@ -681,7 +684,7 @@ class ResidualEnv(VecEnv):
         tro_pos = torch.linalg.vector_norm(lp - ref_p, dim=1)
         tro_rot = quat_error_magnitude(lq, ref_q)
         self.dbg_track = (ref_p, ref_q, lp, lq, tro_pos, tro_rot)   # for rl.m2.eval --dump_traj
-        terms['track_obj'] = self.track_w * torch.exp(-TRACK_KP * tro_pos ** 2) * torch.exp(-TRACK_KR * tro_rot)
+        terms['track_obj'] = self.track_w * torch.exp(-self.track_kp * tro_pos ** 2) * torch.exp(-self.track_kr * tro_rot)
         cf = carry.float()
         self.trk[:, 0] += cf * tro_pos
         self.trk[:, 1] += cf * tro_rot

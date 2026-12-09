@@ -37,6 +37,8 @@ parser.add_argument('--run_name', default=None)
 parser.add_argument('--retarget', default='se2', choices=[None, 'full', 'bounded', 'se2', 'se2r'])
 parser.add_argument('--reward_terms', default='wd_contact,action,fell,contact,lift_bonus,wd_clean')
 parser.add_argument('--track_w', type=float, default=0.1, help='weight of the track_obj reward term (requirement doc WP5)')
+parser.add_argument('--track_pos_scale', type=float, default=None, help='track_obj position kernel scale in m (default 0.03)')
+parser.add_argument('--track_rot_scale', type=float, default=None, help='track_obj rotation kernel scale in rad (default 0.3)')
 parser.add_argument('--dense_mode', default='delta', choices=['abs', 'delta'])
 parser.add_argument('--init_std', type=float, default=0.1)
 parser.add_argument('--max_std', type=float, default=0.15)
@@ -109,7 +111,7 @@ def main():
     set_seed(args.seed)
     run = args.run_name or f'{args.case}_ppo'
     env = ResidualEnv(args.nominal_root / args.case, args.num_envs, device, seed=args.seed, perturb=args.perturb, obs_noise=not args.no_obs_noise,
-                      reward_terms=args.reward_terms.split(','), dense_mode=args.dense_mode, retarget=args.retarget, scratch=(args.scratch_from if args.scratch else False), track_w=args.track_w)
+                      reward_terms=args.reward_terms.split(','), dense_mode=args.dense_mode, retarget=args.retarget, scratch=(args.scratch_from if args.scratch else False), track_w=args.track_w, track_pos_scale=args.track_pos_scale, track_rot_scale=args.track_rot_scale)
     wenv = ResidualSkrlWrapper(env)
     print(f'env ready: T={env.T}, {env.max_episode_length} policy steps, obs {wenv.observation_space.shape} '
           f'state {wenv.state_space.shape}', flush=True)
