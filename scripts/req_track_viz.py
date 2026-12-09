@@ -19,6 +19,7 @@ import numpy as np
 ap = argparse.ArgumentParser()
 ap.add_argument('--out', type=Path, required=True)
 ap.add_argument('--title', default='')
+ap.add_argument('--sub', default='random start perturbation, 16 episodes', help='second title line: evaluation condition')
 ap.add_argument('--env', type=int, default=0, help='env shown as the single example (and in the video)')
 ap.add_argument('arms', nargs='+', help='label=eval_dir')
 a = ap.parse_args()
@@ -47,7 +48,7 @@ def shade(ax, label=False):
 
 
 # ---------------- figure ----------------
-fig, ax = plt.subplots(2, 2, figsize=(14, 9))
+fig, ax = plt.subplots(2, 2, figsize=(14, 10))
 e = a.env
 ref = arms[0]['ref_p'][:, e]
 ax[0, 0].plot(ref[:, 0], ref[:, 1], 'k--', lw=2, label='reference (demonstrated object path)')
@@ -67,11 +68,11 @@ ax[0, 0].set_aspect('equal'); ax[0, 0].set_xlabel('x: forward from robot base (m
 ax[0, 0].set_title(f'top view, example episode {e}'); ax[0, 0].legend(fontsize=8, loc='upper center', bbox_to_anchor=(0.5, -0.14))
 ax[0, 1].set_xlabel('time since episode start (s)'); ax[0, 1].set_ylabel('object centre height above table (mm)'); ax[0, 1].set_title(f'height, example episode {e}', pad=58)
 shade(ax[0, 1], True); ax[0, 1].legend(fontsize=8)
-ax[1, 0].set_xlabel('time since episode start (s)'); ax[1, 0].set_ylabel('distance between executed and reference object position (mm)'); ax[1, 0].set_title('position tracking error (band: 25-75 %)')
+ax[1, 0].set_xlabel('time since episode start (s)'); ax[1, 0].set_ylabel('distance between executed and\nreference object position (mm)'); ax[1, 0].set_title('position tracking error (band: 25-75 %)')
 shade(ax[1, 0]); ax[1, 0].legend(fontsize=8)
-ax[1, 1].set_xlabel('time since episode start (s)'); ax[1, 1].set_ylabel('angle between executed and reference object orientation (deg)'); ax[1, 1].set_title('orientation tracking error')
+ax[1, 1].set_xlabel('time since episode start (s)'); ax[1, 1].set_ylabel('angle between executed and\nreference object orientation (deg)'); ax[1, 1].set_title('orientation tracking error')
 shade(ax[1, 1]); ax[1, 1].legend(fontsize=8)
-fig.suptitle(f'{a.title}: demonstrated object trajectory vs executed object trajectory\n(random start perturbation, 16 episodes)', y=0.995)
+fig.suptitle(f'{a.title}: demonstrated object trajectory vs executed object trajectory\n({a.sub})', y=0.995)
 fig.tight_layout()
 fig.savefig(a.out / 'track_compare.png', dpi=110)
 plt.close(fig)
