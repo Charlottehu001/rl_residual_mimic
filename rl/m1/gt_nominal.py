@@ -64,7 +64,8 @@ if WITHDRAW == 'retreat':
 DEV = {'can_soup': 10, 'carton_milk': 17, 'bottle_mustard': 13, 'food_vegetables': 21, 'bottle_bbq': 14}
 # M4 held-out objects (test_set_v2.json minus 11, which has no single-hand demo); same build rule, evaluation arm only
 TEST = {'can_tomato_sauce': 12, 'bottle_ranch': 15, 'carton_oj': 18, 'whiteboard_eraser': 29, 'mouse': 31}
-IDS = {**DEV, **TEST}
+EXTRA = {'can_parmesan': 11, 'puzzle_toy': 30}   # protocol 2026-12-10 (symmetry rule dropped by the user): own-perception chain only
+IDS = {**DEV, **TEST, **EXTRA}
 
 FPS = 30.0
 DT = 0.0025
