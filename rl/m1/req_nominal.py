@@ -300,15 +300,22 @@ def build(name):
     mesh = trimesh.load(G.MODELS / f'obj_{oid:06d}.glb', force='mesh')
     rejected = {}
     skip = int(os.environ.get('REQ_CLIP', '0'))  # 0 = gt_nominal's rule (shortest path, no hand-over); k = the k-th further eligible demonstration
-    for key, scr in G.candidates(oid):
-        hit = G.other_hand_contact(mesh, scr['run'], oid, scr['active_hand'], scr['move_start'], scr['move_end'])
-        if not hit and skip == 0:
-            break
-        if not hit:
-            skip -= 1; rejected[key] = 'eligible, not selected (REQ_CLIP)'; continue
-        rejected[key] = f'other hand touches object in {len(hit)} carry frames'
+    sel = Path(f'artifacts/req_wp4/nominal_req_v5/{name}/meta.json')
+    sel = json.loads(sel.read_text()) if sel.exists() else {}
+    if PERC and sel.get('selection') == 'object_motion':
+        # frozen protocol 2026-12-10: demonstration chosen from the GT object motion only (scripts/select_clip_objmotion.py);
+        # no hand annotation is read (side 'none' loads no GT hand; the hand comes from own perception)
+        key, scr = sel['clip_key'], dict(run=sel['run'], move_start=sel['move_start'], move_end=sel['move_end'], active_hand='none')
     else:
-        raise ValueError(f'no single-hand run: {rejected}')
+        for key, scr in G.candidates(oid):
+            hit = G.other_hand_contact(mesh, scr['run'], oid, scr['active_hand'], scr['move_start'], scr['move_end'])
+            if not hit and skip == 0:
+                break
+            if not hit:
+                skip -= 1; rejected[key] = 'eligible, not selected (REQ_CLIP)'; continue
+            rejected[key] = f'other hand touches object in {len(hit)} carry frames'
+        else:
+            raise ValueError(f'no single-hand run: {rejected}')
     a, b = scr['move_start'], scr['move_end']
     frames, tipbone, vbone = load_run(scr['run'], oid, scr['active_hand'])
     if PERC:
