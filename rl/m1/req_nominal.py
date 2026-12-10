@@ -199,7 +199,7 @@ def feasible_pose(mesh, T_obj, g):
     nt = mesh.face_normals[trimesh.proximity.closest_point(mesh, [g['thumb_contact_obj']])[2][0]]
     ni = mesh.face_normals[trimesh.proximity.closest_point(mesh, [g['index_contact_obj']])[2][0]]
     ua = R0w @ (ni - nt); ua /= np.linalg.norm(ua)
-    if os.environ.get('REQ_PERCEPTION'):
+    if os.environ.get('REQ_PERCEPTION') and os.environ.get('REQ_ANTIPODAL', '1') == '1':   # REQ_ANTIPODAL=0 + REQ_HAND_CONTACT=0 = the uncorrected mapping (nominal_own_v1)
         # own perception: each contact is one snapped point, so one of the two normals can sit on an edge bevel (milk carton: index contact
         # 2 mm from a vertical edge -> diagonal normal). Antipodal test over the three candidates {ni - nt, -nt, ni}: the axis whose two
         # surface crossings through the contact midpoint have normals most parallel to it (flat pads need opposing faces).
