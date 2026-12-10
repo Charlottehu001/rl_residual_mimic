@@ -40,7 +40,7 @@ from rl.m1.b0_eval_lib import (GRIPPER_EXTRA_LINKS, GRIPPER_IDX, LEFT_IDX, RANGE
 GRIPPER_CLOSED_JOINT_RAD = control.GRIPPER_CLOSED_JOINT_RAD
 GRIPPER_MAX_WIDTH_M = control.GRIPPER_MAX_WIDTH_M
 
-RES_POS_M = 0.02
+RES_POS_M = float(os.environ.get("RES_POS_M", "0.02"))   # default 2 cm; env override only for the bound test (2026-12-10)
 RES_ROT_RAD = math.radians(10.0)
 RES_WIDTH_M = 0.010
 DECIMATION = 20            # 400 Hz physics -> 20 Hz policy
