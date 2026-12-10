@@ -33,6 +33,14 @@ idx = np.nonzero(mov)[0]; runs = [[idx[0], idx[0]]]
 for i in idx[1:]:
     if i - runs[-1][1] <= 4: runs[-1][1] = i
     else: runs.append([i, i])
+# A pause while the object is held in the air splits the motion into two runs (orange juice carton: 10 still frames mid-carry).
+# Two runs are one carry unless the object has been set down in between = it stays within 2 cm for the next 0.5 s (15 frames).
+mer = [list(runs[0])]
+for r in runs[1:]:
+    g = mer[-1][1] + 1
+    if np.linalg.norm(cw[min(N - 1, g + 15)] - cw[g]) > 0.02: mer[-1][1] = r[1]
+    else: mer.append(list(r))
+runs = mer
 m0, m1 = max(runs, key=lambda r: r[1] - r[0])
 rr = set(int(x) for x in z['rereg']); t0 = m0 - 1
 while t0 > 0 and any(k in rr for k in range(t0 - 3, t0 + 1)): t0 -= 1

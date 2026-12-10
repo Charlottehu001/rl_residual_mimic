@@ -11,13 +11,7 @@ echo "[$C] track $(date +%H:%M)"
   $E/bin/python perception/mv/track_fp.py $C --reg $REG --masks $D/sam2/masks --recover local --tag track_fp_ml 2>&1 | grep -v "Warning\|warn" | tail -3 )
 PYTHONPATH=tools/hand_tracking_toolkit:. $IL perception/mv/score_track.py $C --tag track_fp_ml 2>&1 | tail -8
 echo "[$C] hands $(date +%H:%M)"; YOLO_AUTOINSTALL=false PYTHONPATH=. tools/hand_mesh_env/bin/python perception/mv/hands_mv.py $C 2>&1 | tail -3
-PYTHONPATH=tools/hand_tracking_toolkit:. $IL perception/mv/score_hands.py $C 2>&1 | tail -6
+
 echo "[$C] roll $(date +%H:%M)"; $IL perception/mv/roll_from_hand.py $C 2>&1 | tail -3
 PYTHONPATH=tools/hand_tracking_toolkit:. $IL perception/mv/score_track.py $C --tag track_fp_mlh 2>&1 | tail -8
-echo "[$C] nominals $(date +%H:%M)"
-NOMINAL_WITHDRAW=retreat REQ_YAW_ROBUST=1 REQ_PERCEPTION=track_fp_mlh REQ_HAND_CONTACT=0 REQ_ANTIPODAL=0 REQ_OUT=artifacts/req_wp4/nominal_own_v1 PYTHONPATH=tools/hand_tracking_toolkit:. $IL -m rl.m1.req_nominal $C 2>&1 | tail -1
-NOMINAL_WITHDRAW=retreat REQ_YAW_ROBUST=1 REQ_PERCEPTION=track_fp_mlh REQ_OUT=artifacts/req_wp4/nominal_own_v3 PYTHONPATH=tools/hand_tracking_toolkit:. $IL -m rl.m1.req_nominal $C 2>&1 | tail -1
-ROOT=artifacts/req_wp4/nominal_own_v3 OUTDIR=artifacts/req_wp4/replay_own_v3 bash scripts/req_wp4_replay.sh $C
-echo "[$C] residual on the uncorrected nominal $(date +%H:%M)"
-ROOT=artifacts/req_wp4/nominal_own_v1 E=artifacts/req_ownraw CASE=$C SEEDS="0" TAG=ownraw EXTRA="--track_w 1.0 --track_pos_scale 0.01 --track_rot_scale 0.1" bash scripts/req_own.sh
-echo "MV_CASE_DONE $C"
+exec bash scripts/mv_case_nominal.sh $C
