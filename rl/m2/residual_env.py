@@ -122,7 +122,7 @@ class ResidualEnv(VecEnv):
         self.residual = residual
         self.use_obs_noise = obs_noise
         self.video = video
-        self.cfg = dict(case=self.case_ids, residual=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M, smooth=ACTION_SMOOTH),
+        self.cfg = dict(task_ab=os.environ.get('TASK_AB') == '1', case=self.case_ids, residual=dict(pos_m=RES_POS_M, rot_rad=RES_ROT_RAD, width_m=RES_WIDTH_M, smooth=ACTION_SMOOTH),
                         dense_mode=dense_mode, delta_gain=DELTA_GAIN,
                         decimation=DECIMATION, stagger=stagger, obs_noise=OBS_NOISE if obs_noise else None)
         dt = self.dt = meta['physics_dt']
@@ -303,6 +303,15 @@ class ResidualEnv(VecEnv):
         self.names = meta['phases']
         self.T = Tmax
         self.Tn = torch.tensor(Ts, device=device, dtype=torch.long)[self.case_of_env]    # (n,) nominal length of each env's case
+        # TASK_AB=1 (user decision 2026-12-11): the task is "object from A to B". The episode ends when the scripted 'withdraw'
+        # phase would start (the withdraw / observe phases are a hand-written script, not part of the demonstration); the three
+        # withdraw checks leave the success definition. Default (unset) = the earlier ten-check episode.
+        self.task_ab = os.environ.get('TASK_AB') == '1'
+        if self.task_ab:
+            wd_i = self.names.index('withdraw')
+            Ts_ab = [int((nm['phase_id'] < wd_i).sum()) for nm in noms]
+            self.T = max(Ts_ab)
+            self.Tn = torch.tensor(Ts_ab, device=device, dtype=torch.long)[self.case_of_env]
         self.max_episode_length = int(math.ceil(self.T / DECIMATION))
         self.episode_length_buf = torch.zeros(n, dtype=torch.long, device=device)
         self.k = torch.zeros(n, dtype=torch.long, device=device)   # physics-step index into the nominal
@@ -767,7 +776,7 @@ class ResidualEnv(VecEnv):
             ids = timeout.nonzero(as_tuple=False).flatten()
             checks = self._final_checks(ids)
             self.sticky['/metric/wd_force_max_N'] = float(self.wd_force_max[ids].mean())
-            self.sticky['/metric/wd_fail_rate'] = 1.0 - float(checks['withdraw_no_finger_contact'].float().mean())
+            self.sticky['/metric/wd_fail_rate'] = (1.0 - float(checks['withdraw_no_finger_contact'].float().mean())) if 'withdraw_no_finger_contact' in checks else 0.0
             succ = torch.stack(list(checks.values())).all(0)
             rew[ids] += SUCCESS_BONUS * self.reward_scale * succ.float()
             self.last_checks = {k_: v for k_, v in checks.items()}
@@ -856,6 +865,9 @@ class ResidualEnv(VecEnv):
         )
         if self.meta.get('two_finger_check'):
             checks['carry_two_finger_95'] = self.hold_two_finger[ids] / self.hold_steps[ids].clamp(min=1) >= 0.95
+        if self.task_ab:
+            for k_ in ('withdraw_object_still', 'withdraw_axis_still', 'withdraw_no_finger_contact'):
+                checks.pop(k_)
         self.last_metrics = dict(place_xy_error_m=place_err, hold_min_bottom_m=self.hold_bottom_min[ids],
                                  hold_drift_m=self.hold_drift[ids], release_drop_m=release_drop, withdraw_motion_m=wd_motion,
                                  withdraw_finger_force_max_N=self.wd_force_max[ids],
