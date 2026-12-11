@@ -83,6 +83,7 @@ def main():
     act_abs = torch.zeros(n, env.num_actions, device=device)
     act_sq = torch.zeros(n, env.num_actions, device=device)
     tot = torch.zeros(n, device=device)
+    goal_off_log = env.goal_off.clone()
     t0 = time.time()
     dump = dict(act=[], phase=[], width_cmd=[], k=[]) if args.dump_actions else None
     traj = dict(ref_p=[], ref_q=[], obj_p=[], obj_q=[], pos_err=[], rot_err=[], phase=[]) if args.dump_traj else None
@@ -126,6 +127,9 @@ def main():
     for e in range(n):
         row = {k: float(v[e]) for k, v in pert.items()}
         row['case'] = env.case_ids[int(env.case_of_env[e])]
+        if getattr(env, 'goal_rand', 0) > 0:
+            row['goal_dx'], row['goal_dy'] = float(goal_off_log[e, 0]), float(goal_off_log[e, 1])
+        row['size_xyz'] = [float(x) for x in env.size_scale3[e].tolist()]
         row.update({f'check_{k}': bool(v[e]) for k, v in checks.items()})
         row.update(success=bool(success[e]), **{k: float(v[e]) for k, v in metrics.items()},
                    return_=float(tot[e]),

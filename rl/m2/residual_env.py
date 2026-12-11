@@ -189,6 +189,8 @@ class ResidualEnv(VecEnv):
         # (planned for the un-augmented object) meets an object that is taller/wider/thinner than it assumed -- the error
         # families seen on the RGB chain (can mesh too tall, mouse too thin). Never used in evaluation.
         self.size_scale3 = self.size_scale[:, None].repeat(1, 3)
+        if shape_aug is None and os.environ.get('SHAPE_AUG'):   # 2026-12-11: 'lo,hi' per-axis scale (taller / shorter / wider / thinner), train and eval
+            shape_aug = tuple(float(x) for x in os.environ['SHAPE_AUG'].split(','))
         if shape_aug is not None:
             g = np.random.default_rng(seed + 777)
             self.size_scale3 = self.size_scale3 * torch.tensor(g.uniform(shape_aug[0], shape_aug[1], (n, 3)), device=device, dtype=torch.float32)
@@ -324,7 +326,7 @@ class ResidualEnv(VecEnv):
         self.carry_phases = set(meta.get('carry_phases', ['hold']))
         ph = {k: i for i, k in enumerate(self.names)}
         self.ph = ph
-        refs, tios, ws, wrs = [], [], [], []
+        refs, tios, ws, wrs, wgs = [], [], [], [], []
         for c_ in range(C):
             cmd_c, ph_c, T_c, ip = self.cmd[c_], self.phase[c_], Ts[c_], init_c[c_]
             k_close_end = int((ph_c[:T_c] == ph['close']).nonzero().max())
@@ -352,10 +354,22 @@ class ResidualEnv(VecEnv):
             wr[k_app] = torch.linspace(0.0, 1.0, len(k_app), device=device)
             ws.append(w)
             wrs.append(wr)
+            wg = torch.zeros(Tmax, device=device)   # goal shift weight: 0 until transport, ramps to 1 over transport, 1 afterwards
+            k_tr = (ph_c[:T_c] == ph['transport']).nonzero().flatten()
+            wg[k_tr] = torch.linspace(0.0, 1.0, len(k_tr), device=device)
+            wg[int(k_tr.max()) + 1:] = 1.0
+            wgs.append(wg)
         self.ref_obj = torch.stack(refs)          # (C, Tmax, 7) base frame
         self.tcp_in_obj = torch.stack(tios)       # (C, Tmax, 7)
         self.retarget_w = torch.stack(ws)         # (C, Tmax)
         self.retarget_wrot = torch.stack(wrs)     # (C, Tmax)
+        # GOAL_RAND_M (2026-12-11, user: vary point B too): per-episode offset of the place target, uniform over a disk of this
+        # radius. The re-targeted nominal and the object reference are blended to the shifted target over 'transport'.
+        self.goal_w = torch.stack(wgs)
+        self.goal_rand = float(os.environ.get('GOAL_RAND_M', '0'))
+        self.goal_gen = torch.Generator(device=device).manual_seed(int(seed) + 4242)
+        self.goal_off = torch.zeros(self.num_envs, 3, device=device)
+        self.goal_xy0 = self.goal_xy.clone()
         self.is_pre = torch.tensor([self.names[i] in PRE_GRASP for i in range(len(self.names))], device=device)
         self.is_carry = torch.tensor([self.names[i] in CARRY for i in range(len(self.names))], device=device)
         self.is_hold = torch.tensor([self.names[i] in self.carry_phases for i in range(len(self.names))], device=device)
@@ -460,6 +474,11 @@ class ResidualEnv(VecEnv):
         mats[ids_cpu, ..., 0] = self.base_mat[ids_cpu, ..., 0] * fs
         mats[ids_cpu, ..., 1] = self.base_mat[ids_cpu, ..., 1] * fs
         self.obj.root_physx_view.set_material_properties(mats, self.all_ids)
+        if self.goal_rand > 0:
+            r_ = self.goal_rand * torch.sqrt(torch.rand(n, device=dev, generator=self.goal_gen))
+            a_ = 2 * math.pi * torch.rand(n, device=dev, generator=self.goal_gen)
+            self.goal_off[ids, 0], self.goal_off[ids, 1] = r_ * torch.cos(a_), r_ * torch.sin(a_)
+            self.goal_xy[ids] = self.goal_xy0[ids] + self.goal_off[ids, :2]
         self.k[ids] = 0
         self.episode_length_buf[ids] = 0
         self.prev_action[ids] = 0
@@ -610,6 +629,7 @@ class ResidualEnv(VecEnv):
                 shift, dq_i, dw_i = d_pos, d_q, d_w
             if self.retarget:
                 shift = shift + self.retarget_shift * self.retarget_w[self.case_of_env, kk][:, None]
+                shift = shift + self.goal_off * self.goal_w[self.case_of_env, kk][:, None]
             if self.retarget in ('se2', 'se2r'):
                 # rigid SE(2) re-targeting: rotate the nominal about the vertical axis through the nominal object start
                 # by the estimated yaw (weight 0 at home, 1 from the end of approach_above until lift, back to 0 by its end)
@@ -689,6 +709,7 @@ class ResidualEnv(VecEnv):
         c0 = self.init_pose[:, :3]
         ref_p = quat_apply(qz_ref, ref[:, :3] - c0) + c0
         ref_p = ref_p + torch.stack([self.pert['dx'], self.pert['dy'], torch.zeros_like(a_ref)], 1) * w_s[:, None]
+        ref_p = ref_p + self.goal_off * self.goal_w[self.case_of_env, kk][:, None]
         ref_q = quat_mul(qz_ref, ref[:, 3:])
         tro_pos = torch.linalg.vector_norm(lp - ref_p, dim=1)
         tro_rot = quat_error_magnitude(lq, ref_q)
