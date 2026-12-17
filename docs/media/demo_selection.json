@@ -1,0 +1,37 @@
+{
+ "carton_milk": {
+  "env": 6,
+  "nominal": false,
+  "residual": true,
+  "nominal_16": 12,
+  "residual_16": 15
+ },
+ "carton_oj": {
+  "env": 0,
+  "nominal": false,
+  "residual": true,
+  "nominal_16": 15,
+  "residual_16": 16
+ },
+ "can_parmesan": {
+  "env": 0,
+  "nominal": true,
+  "residual": true,
+  "nominal_16": 16,
+  "residual_16": 16
+ },
+ "bottle_bbq": {
+  "env": 0,
+  "nominal": false,
+  "residual": true,
+  "nominal_16": 0,
+  "residual_16": 14
+ },
+ "puzzle_toy": {
+  "env": 5,
+  "nominal": false,
+  "residual": true,
+  "nominal_16": 14,
+  "residual_16": 16
+ }
+}
