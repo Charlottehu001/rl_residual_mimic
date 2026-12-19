@@ -9,8 +9,6 @@ every command so that the simulated object follows the demonstrated object traje
 Research internship (Forschungspraxis) at the Chair for Data Processing, Technical University of
 Munich. Author: Jiajia Hu. Supervisors: Tianming Qiu, Junsheng Ding.
 
-Report: LaTeX sources in [docs/report](docs/report) (seven sections: introduction, state of the art, problem statement, methodology, experiments, discussion, conclusion).
-
 ![Demo: nominal trajectory alone (top) and with the residual policy (bottom), five objects](docs/media/demo.gif)
 
 *Top row: the nominal trajectory alone. Bottom row: the same episode (same randomised start pose)
@@ -94,7 +92,6 @@ franka_robotiq_env/    early robot set-up, ROS 2 bridge and grasp checks in Isaa
 scripts/               experiment queues, figure and table scripts
 tests/                 unit tests of input isolation, geometry and metrics
 docs/                  project charter, experiment log (paper_log.md), notes, numbers of the report
-docs/report/           LaTeX sources of the report
 docs/media/            figures and the demo video of this page
 artifacts/             run outputs (ignored by git, except a few small reference files)
 tools/                 third-party models and their environments (ignored by git)
@@ -157,8 +154,8 @@ HOT3D (dataset), FoundationStereo, FoundationPose, Grounding DINO, SAM, SAM 2, H
 Isaac Lab and skrl are used under their own licences and are not redistributed here. The hand
 estimator HaWoR was trained on data that include HOT3D.
 
-The camera frames in the overview and perception figures and the object models shown in the
-figures and in the demo video come from the HOT3D dataset (Banerjee et al., Meta Reality Labs),
+The camera frames in the overview figure and the object models shown in the figures and in the
+demo video come from the HOT3D dataset (Banerjee et al., Meta Reality Labs),
 which is provided under the
 [HOT3D Dataset License Agreement](https://www.projectaria.com/datasets/hot3D/license/): sequence
 data under CC BY-SA 4.0, object models under CC BY-SA 4.0 with the additional condition that they
@@ -167,4 +164,9 @@ No dataset files, hand annotations or object model files are contained in this r
 
 ## Licence
 
-No licence has been chosen for this repository yet.
+The code is released under the MIT licence, see [LICENSE](LICENSE).
+
+The files in `docs/media/` (figures and demo video) show camera frames and object models of the
+HOT3D dataset and are licensed under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), with the additional condition of
+the HOT3D licence that the object models are not sold.
