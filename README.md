@@ -102,7 +102,7 @@ tools/                 third-party models and their environments (ignored by git
 
 The repository also contains the earlier stages of the project (RGB-only perception with
 single-image mesh reconstruction, a comparison of five hand estimators, SAC experiments). They are
-documented in `docs/` and `AGENTS.md` and are not needed for the results above.
+documented in `docs/` and are not needed for the results above.
 
 ## Reproducing the experiments
 
@@ -115,7 +115,10 @@ Requirements
 - Isaac Sim 5.1 with Isaac Lab in a conda environment `isaaclab` (PyTorch 2.7, skrl 2.1)
 - HOT3D Aria clips under `tools/hot3d_data/` and the HOT3D object models
   (access via the HOT3D project page; the dataset licence applies)
-- The MANO hand model, obtained under its own licence, under `tools/mano/`
+- The MANO hand model, obtained under its own licence (registration at
+  https://mano.is.tue.mpg.de), under `tools/mano/`; then run
+  `python perception/mv/make_mano_static.py` once. It writes two small tables derived from the
+  model that the mapping code reads; they are not part of this repository.
 - Separate Python environments under `tools/` for FoundationStereo, FoundationPose, SAM 2 and
   HaWoR, each installed from the official repository
 
@@ -153,6 +156,14 @@ Experiment queues of the report
 HOT3D (dataset), FoundationStereo, FoundationPose, Grounding DINO, SAM, SAM 2, HaWoR, MANO,
 Isaac Lab and skrl are used under their own licences and are not redistributed here. The hand
 estimator HaWoR was trained on data that include HOT3D.
+
+The camera frames in the overview and perception figures and the object models shown in the
+figures and in the demo video come from the HOT3D dataset (Banerjee et al., Meta Reality Labs),
+which is provided under the
+[HOT3D Dataset License Agreement](https://www.projectaria.com/datasets/hot3D/license/): sequence
+data under CC BY-SA 4.0, object models under CC BY-SA 4.0 with the additional condition that they
+are not sold. The frames are cropped and annotated; the object models appear only as renderings.
+No dataset files, hand annotations or object model files are contained in this repository.
 
 ## Licence
 

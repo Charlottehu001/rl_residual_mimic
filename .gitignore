@@ -31,3 +31,10 @@ Hot3D*_download_urls*.json
 tools/rgbtrack_env/
 tools/RGBTrack/
 tools/rgbtrack_torch_ext/
+
+# Local only: working notes, machine notes, supervisor requirement document, MANO-derived tables
+AGENTS.md
+README_cobot-t1-vision.md
+research_egocentric_residual_rl.md
+docs/requirement_audit/
+perception/mv/mano_static.npz
